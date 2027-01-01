@@ -16,6 +16,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"html"
 	"io"
 	"math"
 	mrand "math/rand/v2"
@@ -24,6 +25,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,6 +41,7 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 // ============================ КОНФИГ (config.json) ============================
@@ -75,14 +78,20 @@ type Config struct {
 	MinGapSec    float64 `json:"min_gap_sec"` // пауза между любыми отправками
 	MaxPerHour   int     `json:"max_per_hour"`
 
-	// Кому отвечать в личке (id из лога: incoming {"chat": ...}); пусто = всем
-	Allow []int64 `json:"allow"`
+	// Кому отвечать в личке: id и/или @username; пусто = всем
+	Allow          []int64  `json:"allow"`
+	AllowUsernames []string `json:"allow_usernames"`
+
+	// Ссылки в сообщениях: прочитать страницу и отдать текст модели
+	FollowLinks  bool `json:"follow_links"`
+	LinkMaxChars int  `json:"link_max_chars"`
 
 	// Группы (любые: обычные, супергруппы). Пусто = отвечать во всех группах.
-	GroupAllow        []int64 `json:"group_allow"`          // id групп: -123456789 или -1001234567890
-	GroupReplyChance  float64 `json:"group_reply_chance"`   // шанс ответить на обычное сообщение, 0..1 (0 = только пинги)
-	GroupCooldownSec  float64 `json:"group_cooldown_sec"`   // не чаще, чем раз в N сек, на обычные сообщения
-	GroupPingAlwaysOn bool    `json:"group_ping_always_on"` // отвечать всегда, если ответили на моё сообщение или упомянули @ник
+	GroupAllow          []int64  `json:"group_allow"`           // id групп: -123456789 или -1001234567890
+	GroupAllowUsernames []string `json:"group_allow_usernames"` // @username групп/каналов
+	GroupReplyChance    float64  `json:"group_reply_chance"`    // шанс ответить на обычное сообщение, 0..1 (0 = только пинги)
+	GroupCooldownSec    float64  `json:"group_cooldown_sec"`    // не чаще, чем раз в N сек, на обычные сообщения
+	GroupPingAlwaysOn   bool     `json:"group_ping_always_on"`  // отвечать всегда, если ответили на моё сообщение или упомянули @ник
 
 	// Чаты, которые изучить при старте (стиль + люди). Можно писать id или @username.
 	StudyChats   []studyChat `json:"study_chats"`
@@ -95,6 +104,7 @@ type Config struct {
 	ExtraPrompt  string `json:"extra_prompt"`
 
 	SessionDir string `json:"session_dir"`
+	Verbose    bool   `json:"verbose"` // показывать и отладочные строки
 }
 
 // defaultStudyLast — сколько последних сообщений чата читать по умолчанию.
@@ -122,6 +132,8 @@ func defaultConfig() Config {
 		MaxTypingSec:      60,
 		MinGapSec:         20,
 		MaxPerHour:        15,
+		FollowLinks:       false,
+		LinkMaxChars:      3000,
 		GroupReplyChance:  0.15,
 		GroupCooldownSec:  300,
 		GroupPingAlwaysOn: true,
@@ -177,6 +189,9 @@ func (c *Config) normalize() {
 	if c.MaxPerHour <= 0 {
 		c.MaxPerHour = d.MaxPerHour
 	}
+	if c.LinkMaxChars <= 0 {
+		c.LinkMaxChars = d.LinkMaxChars
+	}
 	if c.GroupReplyChance < 0 {
 		c.GroupReplyChance = 0
 	}
@@ -193,6 +208,17 @@ func (c *Config) normalize() {
 		}
 		c.StudyChats[i].Username = strings.TrimPrefix(strings.TrimSpace(c.StudyChats[i].Username), "@")
 	}
+	trimUsernames := func(list []string) []string {
+		out := make([]string, 0, len(list))
+		for _, n := range list {
+			if n = strings.TrimPrefix(strings.TrimSpace(n), "@"); n != "" {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	c.AllowUsernames = trimUsernames(c.AllowUsernames)
+	c.GroupAllowUsernames = trimUsernames(c.GroupAllowUsernames)
 	if c.MaxPeople < 0 {
 		c.MaxPeople = 0
 	}
@@ -237,6 +263,10 @@ var (
 	groupReplyChance  = 0.15
 	groupCooldown     = 5 * time.Minute
 	groupPingAlwaysOn = true
+
+	followLinks  = false
+	linkMaxChars = 3000
+	verbose      = false
 
 	delayMin     = 10 * time.Second
 	delayMax     = 3 * time.Minute
@@ -308,9 +338,85 @@ func applyConfig(c Config) {
 	groupReplyChance = c.GroupReplyChance
 	groupCooldown = secs(c.GroupCooldownSec)
 	groupPingAlwaysOn = c.GroupPingAlwaysOn
+	followLinks = c.FollowLinks
+	linkMaxChars = c.LinkMaxChars
+	verbose = c.Verbose
 	studyChats = c.StudyChats
 	systemPrompt = c.SystemPrompt
 	extraPrompt = c.ExtraPrompt
+}
+
+// ---------------- человекочитаемый вывод ----------------
+
+// uiLog печатает понятные строки вместо debug-простыни zap/gotd:
+//
+//	16:03:12  incoming  chat=123  text=привет
+type uiLog struct{}
+
+func (uiLog) Debug(msg string, fields ...zap.Field) {
+	if verbose {
+		printLog("debug:", msg, fields)
+	}
+}
+func (uiLog) Info(msg string, fields ...zap.Field)  { printLog("", msg, fields) }
+func (uiLog) Warn(msg string, fields ...zap.Field)  { printLog("внимание:", msg, fields) }
+func (uiLog) Error(msg string, fields ...zap.Field) { printLog("ОШИБКА:", msg, fields) }
+
+func printLog(level, msg string, fields []zap.Field) {
+	var b strings.Builder
+	b.WriteString(time.Now().Format("15:04:05"))
+	b.WriteString("  ")
+	if level != "" {
+		b.WriteString(level)
+		b.WriteString(" ")
+	}
+	b.WriteString(msg)
+	for _, f := range fields {
+		b.WriteString("  ")
+		b.WriteString(f.Key)
+		b.WriteString("=")
+		b.WriteString(fieldValue(f))
+	}
+	fmt.Println(b.String())
+}
+
+func fieldValue(f zap.Field) string {
+	switch f.Type {
+	case zapcore.StringType:
+		return quoteIfSpaces(f.String)
+	case zapcore.BoolType:
+		if f.Integer != 0 {
+			return "да"
+		}
+		return "нет"
+	case zapcore.Int64Type, zapcore.Int32Type, zapcore.Int16Type, zapcore.Int8Type,
+		zapcore.Uint64Type, zapcore.Uint32Type, zapcore.UintptrType:
+		return strconv.FormatInt(f.Integer, 10)
+	case zapcore.Float64Type:
+		return strconv.FormatFloat(math.Float64frombits(uint64(f.Integer)), 'f', -1, 64)
+	case zapcore.Float32Type:
+		return strconv.FormatFloat(float64(math.Float32frombits(uint32(f.Integer))), 'f', -1, 64)
+	case zapcore.DurationType:
+		return time.Duration(f.Integer).String()
+	default:
+		if f.Interface != nil {
+			return fmt.Sprint(f.Interface)
+		}
+		if f.String != "" {
+			return f.String
+		}
+		return strconv.FormatInt(f.Integer, 10)
+	}
+}
+
+func quoteIfSpaces(s string) string {
+	if s == "" {
+		return `""`
+	}
+	if strings.ContainsAny(s, " \t\n\"") {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 // ---------------- мастер настройки (-setup) ----------------
@@ -375,82 +481,394 @@ func runSetup(path string) error {
 		}
 	}
 
-	fmt.Println("== Настройка tg-ai-mini ==")
-	fmt.Println("Enter = оставить значение в квадратных скобках.")
-	fmt.Println()
-
-	fmt.Println("--- Telegram ---")
-	c.Phone = askStr("Номер телефона (+7999…)", c.Phone)
-	c.Password = askStr("Пароль 2FA", c.Password)
-
-	fmt.Println()
-	fmt.Println("--- OpenRouter ---")
-	c.APIKey = askStr("Ключ API (sk-or-v1-…)", c.APIKey)
-	c.Model = askStr("Модель", c.Model)
-	c.SupportsImages = askBool("Модель видит картинки (пересылать ей фото)?", c.SupportsImages)
-	c.Reasoning = askStr("Режим рассуждения (off/low/medium/high/max)", c.Reasoning)
-
-	fmt.Println()
-	fmt.Println("--- Генерация ---")
-	c.Temperature = askFloat("temperature (0 = не отправлять)", c.Temperature)
-	c.TopP = askFloat("top_p (0 = не отправлять)", c.TopP)
-	c.MaxTokens = askInt("max_tokens (длина ответа)", c.MaxTokens)
-	c.HistoryLimit = askInt("Сколько последних сообщений чата помнить", c.HistoryLimit)
-
-	fmt.Println()
-	fmt.Println("--- Тайминги и лимиты ---")
-	c.DelayMinSec = askFloat("Мин. задержка перед ответом, сек", c.DelayMinSec)
-	c.DelayMaxSec = askFloat("Макс. задержка перед ответом, сек", c.DelayMaxSec)
-	c.TypingMinCPS = askFloat("Скорость печати ОТ, симв/сек", c.TypingMinCPS)
-	c.TypingMaxCPS = askFloat("Скорость печати ДО, симв/сек", c.TypingMaxCPS)
-	c.MaxTypingSec = askFloat("Макс. длительность «печатает…», сек", c.MaxTypingSec)
-	c.MinGapSec = askFloat("Пауза между любыми отправками, сек", c.MinGapSec)
-	c.MaxPerHour = askInt("Максимум ответов в час", c.MaxPerHour)
-
-	fmt.Println()
-	fmt.Println("--- Кому отвечать в личке ---")
-	fmt.Println("  (id людей через запятую; пусто = отвечать всем)")
-	c.Allow = parseIDs(askStr("ID людей через запятую", joinIDs(c.Allow)))
-
-	fmt.Println()
-	fmt.Println("--- Группы ---")
-	fmt.Println("  (id групп: -123456789 или -1001234567890; пусто = отвечать во ВСЕХ группах)")
-	c.GroupAllow = parseIDs(askStr("ID групп через запятую", joinIDs(c.GroupAllow)))
-	c.GroupReplyChance = askFloat("Шанс ответить на обычное сообщение в группе, 0..1 (0 = только пинги)", c.GroupReplyChance)
-	c.GroupCooldownSec = askFloat("Пауза между такими ответами в группе, сек", c.GroupCooldownSec)
-	c.GroupPingAlwaysOn = askBool("Отвечать ВСЕГДА, если ответили на моё сообщение или упомянули @ник?", c.GroupPingAlwaysOn)
-
-	fmt.Println()
-	fmt.Println("--- Изучение чатов (стиль и люди) ---")
-	fmt.Println("  (формат «@username» или «id», можно с «:сколько»: «@durov:75, 123456789:75»;")
-	fmt.Println("   по умолчанию берётся 75 последних сообщений; пусто = не изучать)")
-	c.StudyChats = parseStudy(askStr("Чаты для изучения", joinStudy(c.StudyChats)))
-
-	fmt.Println()
-	fmt.Println("--- Промпт ---")
-	c.ExtraPrompt = askStr("Доп. промпт одной строкой (пусто = нет)", c.ExtraPrompt)
-
-	c.normalize()
-	b, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return err
+	pause := func() {
+		fmt.Print("\nEnter — назад в меню… ")
+		readLine()
 	}
-	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	fmt.Printf("\nСохранено: %s\n", path)
-	fmt.Println("Системный промпт сейчас встроенный. Если хочешь свой — поправь system_prompt в файле.")
-	if askBool("Открыть "+path+" в редакторе", false) {
+	openFile := func(target string) {
 		editor := os.Getenv("EDITOR")
 		if editor == "" {
 			editor = "nano"
 		}
-		cmd := exec.Command(editor, path)
+		cmd := exec.Command(editor, target)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		_ = cmd.Run()
 	}
-	fmt.Println("Готово. Запуск: ./tg-ai-mini")
-	return nil
+	openInEditor := func(dst *string) {
+		f, err := os.CreateTemp("", "tgai-prompt-*.txt")
+		if err != nil {
+			fmt.Println("  не смог создать временный файл:", err)
+			return
+		}
+		name := f.Name()
+		_, _ = f.WriteString(*dst)
+		_ = f.Close()
+		defer func() { _ = os.Remove(name) }()
+		openFile(name)
+		if b, err := os.ReadFile(name); err == nil {
+			*dst = strings.TrimSpace(string(b))
+		}
+	}
+	header := func(t string) {
+		clearScreen()
+		fmt.Println()
+		fmt.Println("  ── " + t + " ──")
+	}
+
+	// ---------------- разделы ----------------
+	editTelegram := func() {
+		header("Telegram")
+		c.Phone = askStr("Номер телефона (+7999…)", c.Phone)
+		c.Password = askStr("Пароль 2FA", c.Password)
+	}
+	editModel := func() {
+		header("Модель OpenRouter")
+		fmt.Println("  примеры: deepseek/deepseek-v4.1-flash (дефолт, видит картинки)")
+		fmt.Println("           deepseek/deepseek-v4.1-flash-1214 (дешевле) · tencent/hy4.1-flash (дёшево)")
+		c.Model = askStr("Модель", c.Model)
+		c.APIKey = askStr("Ключ API OpenRouter", c.APIKey)
+	}
+	editGen := func() {
+		header("Генерация")
+		c.Temperature = askFloat("temperature (0 = не отправлять)", c.Temperature)
+		c.TopP = askFloat("top_p (0 = не отправлять)", c.TopP)
+		c.MaxTokens = askInt("max_tokens (длина ответа)", c.MaxTokens)
+		c.HistoryLimit = askInt("Сколько последних сообщений чата помнить", c.HistoryLimit)
+	}
+	editMedia := func() {
+		header("Картинки и ссылки")
+		c.SupportsImages = askBool("Модель видит картинки (пересылать ей фото)?", c.SupportsImages)
+		mb := askInt("Макс. размер фото, МБ", max(1, c.MaxImageBytes/(1<<20)))
+		c.MaxImageBytes = mb << 20
+		c.FollowLinks = askBool("Читать ссылки из сообщений (открыть страницу и дать текст модели)?", c.FollowLinks)
+		c.LinkMaxChars = askInt("Сколько символов брать со страницы", c.LinkMaxChars)
+	}
+	editReasoning := func() {
+		header("Режим рассуждения")
+		fmt.Println("  off — быстро; low/medium/high/max — модель думает дольше")
+		fmt.Println("  (мысли в ответ не попадают, но запрос дороже)")
+		c.Reasoning = askStr("Режим (off/low/medium/high/max)", c.Reasoning)
+	}
+	editTimings := func() {
+		header("Тайминги и лимиты")
+		c.DelayMinSec = askFloat("Мин. задержка перед ответом, сек", c.DelayMinSec)
+		c.DelayMaxSec = askFloat("Макс. задержка перед ответом, сек", c.DelayMaxSec)
+		c.TypingMinCPS = askFloat("Скорость печати ОТ, симв/сек", c.TypingMinCPS)
+		c.TypingMaxCPS = askFloat("Скорость печати ДО, симв/сек", c.TypingMaxCPS)
+		c.MaxTypingSec = askFloat("Макс. длительность «печатает…», сек", c.MaxTypingSec)
+		c.MinGapSec = askFloat("Пауза между любыми отправками, сек", c.MinGapSec)
+		c.MaxPerHour = askInt("Максимум ответов в час", c.MaxPerHour)
+	}
+	editPrivate := func() {
+		header("Кому отвечать в личке")
+		fmt.Println("  id и/или @ник через запятую (например: 1826187817, @durov)")
+		fmt.Println("  пусто = отвечать всем")
+		ids, names := splitAllowList(askStr("Список", joinAllowList(c.Allow, c.AllowUsernames)))
+		c.Allow, c.AllowUsernames = ids, names
+	}
+	editGroups := func() {
+		header("Группы")
+		fmt.Println("  id групп (-123…, -100…) и/или @ник через запятую (например: @my_chat)")
+		fmt.Println("  пусто = отвечать во ВСЕХ группах")
+		ids, names := splitAllowList(askStr("Группы", joinAllowList(c.GroupAllow, c.GroupAllowUsernames)))
+		c.GroupAllow, c.GroupAllowUsernames = ids, names
+		c.GroupPingAlwaysOn = askBool("Отвечать ВСЕГДА, если ответили на моё сообщение или упомянули @ник?", c.GroupPingAlwaysOn)
+		c.GroupReplyChance = askFloat("Шанс ответить на обычное сообщение в группе, 0..1 (0 = только пинги)", c.GroupReplyChance)
+		c.GroupCooldownSec = askFloat("Пауза между такими ответами в группе, сек", c.GroupCooldownSec)
+	}
+	editStudy := func() {
+		header("Изучение чатов (стиль и люди)")
+		fmt.Println("  @username или id, можно с «:сколько»: «@durov:75, 1826187817:75»")
+		fmt.Println("  по умолчанию 75 последних сообщений; пусто = не изучать")
+		c.StudyChats = parseStudy(askStr("Чаты", joinStudy(c.StudyChats)))
+	}
+	editPrompts := func() {
+		header("Промпты")
+		editOne := func(title string, dst *string) {
+			fmt.Printf("\n  %s\n", title)
+			for {
+				cur := strings.TrimSpace(*dst)
+				if cur == "" {
+					fmt.Println("  сейчас: (пусто)")
+				} else {
+					fmt.Printf("  сейчас: %s\n", truncRunes(strings.ReplaceAll(cur, "\n", " "), 70))
+				}
+				fmt.Println("  1 — оставить   2 — ввести строкой   3 — редактор   4 — очистить")
+				fmt.Print("  Выбор: ")
+				switch readLine() {
+				case "", "1":
+					return
+				case "2":
+					fmt.Print("  Текст (одна строка): ")
+					if v := readLine(); v != "" {
+						*dst = v
+					}
+					return
+				case "3":
+					openInEditor(dst)
+					return
+				case "4":
+					*dst = ""
+					return
+				}
+			}
+		}
+		editOne("Системный промпт (пусто = встроенная персона)", &c.SystemPrompt)
+		editOne("Доп. промпт (доклеивается в конец)", &c.ExtraPrompt)
+	}
+
+	// ---------------- меню ----------------
+	rule := strings.Repeat("═", 62)
+	for {
+		clearScreen()
+		rows := [][2]string{
+			{"1", "Telegram      " + maskPhone(c.Phone) + " · 2FA " + onOff(c.Password != "")},
+			{"2", "Модель        " + c.Model},
+			{"3", "Генерация     temp " + ftoa(c.Temperature) + " · top_p " + zeroAuto(c.TopP) +
+				" · " + itoa(c.MaxTokens) + " ток. · история " + itoa(c.HistoryLimit)},
+			{"4", "Картинки/ссылки  картинки " + onOff(c.SupportsImages) + " · ссылки " + onOff(c.FollowLinks)},
+			{"5", "Рассуждение   " + c.Reasoning},
+			{"6", "Тайминги      " + ftoa(c.DelayMinSec) + "–" + ftoa(c.DelayMaxSec) + " с · печать " +
+				ftoa(c.TypingMinCPS) + "–" + ftoa(c.TypingMaxCPS) + " · " + itoa(c.MaxPerHour) + "/час"},
+			{"7", "Личка         " + allowSummary(c.Allow, c.AllowUsernames, "все")},
+			{"8", "Группы        " + groupSummary(&c)},
+			{"9", "Изучение      " + studySummary(c.StudyChats)},
+			{"10", "Промпты       системный " + promptState(c.SystemPrompt) + " · доп. " + onOff(strings.TrimSpace(c.ExtraPrompt) != "")},
+		}
+
+		fmt.Println("╔" + rule + "╗")
+		fmt.Println("║" + centerRunes("tg-ai-mini · настройка", 62) + "║")
+		fmt.Println("╠" + rule + "╣")
+		for _, r := range rows {
+			fmt.Println("║" + padRunes(" "+r[0]+"  "+r[1], 62) + "║")
+		}
+		fmt.Println("╠" + rule + "╣")
+		fmt.Println("║" + padRunes(" s  сохранить и выйти       e  открыть config.json в редакторе", 62) + "║")
+		fmt.Println("║" + padRunes(" q  выйти без сохранения    (Enter = текущее значение)", 62) + "║")
+		fmt.Println("╚" + rule + "╝")
+		fmt.Print("Выбор: ")
+
+		switch strings.ToLower(readLine()) {
+		case "1":
+			editTelegram()
+			pause()
+		case "2":
+			editModel()
+			pause()
+		case "3":
+			editGen()
+			pause()
+		case "4":
+			editMedia()
+			pause()
+		case "5":
+			editReasoning()
+			pause()
+		case "6":
+			editTimings()
+			pause()
+		case "7":
+			editPrivate()
+			pause()
+		case "8":
+			editGroups()
+			pause()
+		case "9":
+			editStudy()
+			pause()
+		case "10":
+			editPrompts()
+			pause()
+		case "e":
+			openFile(path)
+			nc := defaultConfig()
+			if b, err := os.ReadFile(path); err == nil {
+				if json.Unmarshal(b, &nc) == nil {
+					nc.normalize()
+					c = nc
+				} else {
+					fmt.Println("\n  config.json не распарсился — правки из редактора не применены")
+					pause()
+				}
+			}
+		case "s":
+			c.normalize()
+			b, err := json.MarshalIndent(c, "", "  ")
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
+				return err
+			}
+			clearScreen()
+			fmt.Printf("Сохранено: %s\nЗапуск: ./tg-ai-mini   (перезапусти, если уже работает)\n", path)
+			return nil
+		case "q":
+			fmt.Println("Выход без сохранения.")
+			return nil
+		}
+	}
+}
+
+// clearScreen чистит экран (ANSI). Если терминал не понимает — просто прокрутит.
+func clearScreen() {
+	fmt.Print("\x1b[2J\x1b[H")
+}
+
+func ftoa(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+func itoa(n int) string     { return strconv.Itoa(n) }
+
+func onOff(b bool) string {
+	if b {
+		return "вкл"
+	}
+	return "выкл"
+}
+
+func zeroAuto(f float64) string {
+	if f <= 0 {
+		return "авто"
+	}
+	return ftoa(f)
+}
+
+func maskPhone(p string) string {
+	r := []rune(p)
+	if len(r) <= 4 {
+		if p == "" {
+			return "(не задан)"
+		}
+		return p
+	}
+	return "…" + string(r[len(r)-4:])
+}
+
+func truncRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+// padRunes обрезает/дополняет строку до ширины n (в рунах).
+func padRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		if n > 1 {
+			r = append(r[:n-1], '…')
+		} else {
+			r = r[:n]
+		}
+	}
+	out := string(r)
+	if pad := n - len(r); pad > 0 {
+		out += strings.Repeat(" ", pad)
+	}
+	return out
+}
+
+func centerRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) >= n {
+		return padRunes(s, n)
+	}
+	left := (n - len(r)) / 2
+	return strings.Repeat(" ", left) + s + strings.Repeat(" ", n-len(r)-left)
+}
+
+// allowSummary: «все» или «2 id, 1 @ник».
+func allowSummary(ids []int64, names []string, emptyLabel string) string {
+	if len(ids) == 0 && len(names) == 0 {
+		return emptyLabel
+	}
+	var parts []string
+	if len(ids) > 0 {
+		parts = append(parts, itoa(len(ids))+" id")
+	}
+	if len(names) > 0 {
+		parts = append(parts, itoa(len(names))+" @"+plural(names, "ник", "ника", "ников"))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func plural(list []string, one, few, many string) string {
+	n := len(list)
+	switch {
+	case n%10 == 1 && n%100 != 11:
+		return one
+	case n%10 >= 2 && n%10 <= 4 && (n%100 < 10 || n%100 >= 20):
+		return few
+	default:
+		return many
+	}
+}
+
+func groupSummary(c *Config) string {
+	parts := []string{"группы: " + allowSummary(c.GroupAllow, c.GroupAllowUsernames, "все")}
+	parts = append(parts, "шанс "+ftoa(c.GroupReplyChance))
+	parts = append(parts, "кулдаун "+ftoa(c.GroupCooldownSec)+" с")
+	parts = append(parts, "пинг "+(map[bool]string{true: "да", false: "нет"})[c.GroupPingAlwaysOn])
+	return strings.Join(parts, " · ")
+}
+
+func studySummary(list []studyChat) string {
+	if len(list) == 0 {
+		return "нет"
+	}
+	var parts []string
+	for i, sc := range list {
+		if i >= 2 {
+			parts = append(parts, fmt.Sprintf("+%d", len(list)-2))
+			break
+		}
+		if sc.Username != "" {
+			parts = append(parts, "@"+sc.Username)
+		} else {
+			parts = append(parts, strconv.FormatInt(sc.ChatID, 10))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func promptState(p string) string {
+	if strings.TrimSpace(p) == "" {
+		return "встроенный"
+	}
+	return "свой (" + itoa(len([]rune(p))) + " симв)"
+}
+
+// splitAllowList: «123, @durov, -100…» → (ids, usernames).
+func splitAllowList(s string) ([]int64, []string) {
+	var ids []int64
+	var names []string
+	for _, p := range strings.Split(s, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if strings.HasPrefix(p, "@") {
+			if n := strings.TrimSpace(strings.TrimPrefix(p, "@")); n != "" {
+				names = append(names, n)
+			}
+			continue
+		}
+		if id, err := strconv.ParseInt(p, 10, 64); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids, names
+}
+
+func joinAllowList(ids []int64, names []string) string {
+	parts := make([]string, 0, len(ids)+len(names))
+	for _, id := range ids {
+		parts = append(parts, strconv.FormatInt(id, 10))
+	}
+	for _, n := range names {
+		parts = append(parts, "@"+n)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // parseIDs: в списке можно писать числовые id и @username; @username
@@ -550,7 +968,7 @@ type chatState struct {
 }
 
 type app struct {
-	lg       *zap.Logger
+	lg       uiLog
 	api      *tg.Client
 	dl       *downloader.Downloader
 	peers    map[int64]tg.InputPeerClass // chatID -> InputPeer
@@ -592,8 +1010,7 @@ func main() {
 	}
 	applyConfig(c)
 
-	lg, _ := zap.NewDevelopment()
-	defer func() { _ = lg.Sync() }()
+	lg := uiLog{}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -604,7 +1021,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, lg *zap.Logger) error {
+func run(ctx context.Context, lg uiLog) error {
 	if err := os.MkdirAll(cfg.SessionDir, 0o700); err != nil {
 		return err
 	}
@@ -623,13 +1040,15 @@ func run(ctx context.Context, lg *zap.Logger) error {
 	dispatcher.OnNewMessage(a.onNewMessage)               // личка и обычные группы
 	dispatcher.OnNewChannelMessage(a.onNewChannelMessage) // супергруппы и каналы
 
+	// Внутренние логи gotd глушим — в консоль идёт только наш понятный вывод.
+	nop := zap.NewNop()
 	upd := updates.New(updates.Config{
 		Handler: dispatcher,
-		Logger:  logzap.New(lg.Named("updates")),
+		Logger:  logzap.New(nop),
 	})
 
 	client := telegram.NewClient(2040, "b18441a1ff607e10a989891a5462e627", telegram.Options{
-		Logger:         logzap.New(lg.Named("gotd")),
+		Logger:         logzap.New(nop),
 		SessionStorage: &telegram.FileSessionStorage{Path: filepath.Join(cfg.SessionDir, "session.json")},
 		UpdateHandler:  upd,
 		// прикидываемся официальным Telegram Desktop
@@ -671,7 +1090,8 @@ func run(ctx context.Context, lg *zap.Logger) error {
 			lg.Warn("allow пуст: отвечаю ВСЕМ в личке и обычным группам (для теста ок)")
 		}
 
-		a.scanDialogs(ctx) // access hash'и последних диалогов
+		a.scanDialogs(ctx)  // access hash'и последних диалогов
+		a.resolveLists(ctx) // @ники из allow / group_allow → id
 
 		// Изучаем указанные чаты: стиль + люди → в промпт.
 		a.study(ctx)
@@ -695,6 +1115,27 @@ func promptCode(_ context.Context, _ *tg.AuthSentCode) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(line), nil
+}
+
+// resolveLists превращает @username из allow_usernames / group_allow_usernames
+// в id и добавляет их в allow / groupAllow. Вызывается после входа.
+func (a *app) resolveLists(ctx context.Context) {
+	for _, name := range cfg.AllowUsernames {
+		if id, ok := a.resolveUsername(ctx, name); ok {
+			allow[id] = true
+			a.lg.Info("allow: @ник разрешён", zap.String("username", name), zap.Int64("chat", id))
+		} else {
+			a.lg.Warn("allow: не смог разрешить @ник", zap.String("username", name))
+		}
+	}
+	for _, name := range cfg.GroupAllowUsernames {
+		if id, ok := a.resolveUsername(ctx, name); ok {
+			groupAllow[id] = true
+			a.lg.Info("group_allow: @ник разрешён", zap.String("username", name), zap.Int64("chat", id))
+		} else {
+			a.lg.Warn("group_allow: не смог разрешить @ник", zap.String("username", name))
+		}
+	}
 }
 
 // ---------------- изучение чатов ----------------
@@ -925,6 +1366,13 @@ func (a *app) processMessage(ctx context.Context, e tg.Entities, msg *tg.Message
 	}
 	if text == "" {
 		text = "[прислали фото без подписи]"
+	}
+
+	// Чтение ссылок из сообщения (если включено в конфиге).
+	if followLinks {
+		if extra := a.fetchLinks(ctx, text); extra != "" {
+			text += extra
+		}
 	}
 
 	if isGroup {
@@ -1194,6 +1642,81 @@ func (a *app) downloadImage(ctx context.Context, msg *tg.Message) string {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
 }
 
+// ---------------- чтение ссылок ----------------
+
+var (
+	reURL    = regexp.MustCompile("https?://[^\\s<>\"'`]+")
+	reScript = regexp.MustCompile(`(?is)<script[^>]*>.*?</script>`)
+	reStyleR = regexp.MustCompile(`(?is)<style[^>]*>.*?</style>`)
+	reNoScr  = regexp.MustCompile(`(?is)<noscript[^>]*>.*?</noscript>`)
+	reTags   = regexp.MustCompile(`(?s)<[^>]+>`)
+	reSpaces = regexp.MustCompile(`\s+`)
+)
+
+// fetchLinks: находит ссылки в тексте, качает страницы и возвращает
+// добавку для сообщения: "[Текст по ссылке URL]\n...".
+func (a *app) fetchLinks(ctx context.Context, text string) string {
+	urls := reURL.FindAllString(text, 3)
+	if len(urls) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, u := range urls {
+		a.lg.Info("читаю ссылку", zap.String("url", u))
+		page := fetchPageText(ctx, u, linkMaxChars)
+		if page == "" {
+			a.lg.Warn("ссылка: не удалось прочитать", zap.String("url", u))
+			continue
+		}
+		a.lg.Info("ссылка прочитана", zap.String("url", u), zap.Int("символов", len([]rune(page))))
+		b.WriteString("\n\n[Текст по ссылке " + u + "]\n" + page)
+	}
+	return b.String()
+}
+
+// fetchPageText качает страницу и вытаскивает из HTML читаемый текст.
+func fetchPageText(ctx context.Context, rawURL string, maxRunes int) string {
+	cctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(cctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 14) tg-ai-mini")
+	req.Header.Set("Accept-Language", "ru,en;q=0.8")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return ""
+	}
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if ct != "" && !strings.Contains(ct, "text/") && !strings.Contains(ct, "html") &&
+		!strings.Contains(ct, "xml") && !strings.Contains(ct, "json") {
+		return ""
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+	if err != nil {
+		return ""
+	}
+	page := string(body)
+	page = reScript.ReplaceAllString(page, " ")
+	page = reStyleR.ReplaceAllString(page, " ")
+	page = reNoScr.ReplaceAllString(page, " ")
+	page = reTags.ReplaceAllString(page, " ")
+	page = html.UnescapeString(page)
+	page = reSpaces.ReplaceAllString(page, " ")
+	page = strings.TrimSpace(page)
+	if maxRunes > 0 {
+		if r := []rune(page); len(r) > maxRunes {
+			page = string(r[:maxRunes]) + "…"
+		}
+	}
+	return page
+}
+
 // ---------------- «печатает…», лимиты, отправка ----------------
 
 func (a *app) simulateTyping(ctx context.Context, peer tg.InputPeerClass, text string) error {
@@ -1206,6 +1729,7 @@ func (a *app) simulateTyping(ctx context.Context, peer tg.InputPeerClass, text s
 		dur = maxTyping
 	}
 	deadline := time.Now().Add(dur)
+	a.lg.Info("печатаю…", zap.Int("символов", len([]rune(text))), zap.Duration("прогноз", dur))
 	for {
 		if _, err := a.api.MessagesSetTyping(ctx, &tg.MessagesSetTypingRequest{
 			Peer:   peer,
