@@ -7,6 +7,7 @@ import com.tgai.app.ai.LinkReader
 import com.tgai.app.data.AiConfig
 import com.tgai.app.data.AppPrefs
 import com.tgai.app.data.BotConfig
+import com.tgai.app.data.ChatKind
 import com.tgai.app.data.DEFAULT_SYSTEM_PROMPT_EN
 import com.tgai.app.data.DEFAULT_SYSTEM_PROMPT_RU
 import com.tgai.app.data.tr

@@ -187,9 +187,9 @@ fun ModelPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
 private fun ModelRow(
     model: String,
     selected: Boolean,
-    onClick: () -> Unit,
     subtitle: String? = null,
     highlighted: Boolean = false,
+    onClick: () -> Unit,
 ) {
     val c = LocalGlassColors.current
     Row(

@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +56,7 @@ fun MoreScreen(
     val settings = vm.settings
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    val exportedText = t("more_exported")
 
     Column(
         modifier = Modifier
@@ -201,7 +203,7 @@ fun MoreScreen(
                 text = t("more_export"),
                 onClick = {
                     val ok = vm.exportSettings()
-                    if (ok) Toast.makeText(context, t("more_exported"), Toast.LENGTH_SHORT).show()
+                    if (ok) Toast.makeText(context, exportedText, Toast.LENGTH_SHORT).show()
                 },
                 modifier = Modifier.fillMaxWidth(),
                 compact = true,

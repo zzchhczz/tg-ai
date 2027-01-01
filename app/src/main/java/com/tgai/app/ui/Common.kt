@@ -206,7 +206,7 @@ fun ChatRefRow(
 @Composable
 fun ChatRefsCardList(
     refs: List<ChatRef>,
-    kindLabel: (ChatRef) -> String,
+    kindLabel: @Composable (ChatRef) -> String,
     onRemove: (ChatRef) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

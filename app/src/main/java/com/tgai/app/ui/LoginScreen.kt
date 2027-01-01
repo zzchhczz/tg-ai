@@ -96,6 +96,9 @@ fun LoginScreen(
     var forcePhone by rememberSaveable { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
+    val codeRequired = t("login_code_label")
+    val passwordRequired = t("login_password_label")
+    val phoneInvalid = t("login_phone_invalid")
 
     LaunchedEffect(auth) {
         if (auth is AuthState.NeedPhone) forcePhone = false
@@ -216,7 +219,7 @@ fun LoginScreen(
                         PrimaryButton(
                             text = t("login_code_submit"),
                             onClick = {
-                                if (code.isBlank()) localError = t("login_code_label") else vm.submitCode(code)
+                                if (code.isBlank()) localError = codeRequired else vm.submitCode(code)
                             },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !vm.authBusy,
@@ -275,7 +278,7 @@ fun LoginScreen(
                         PrimaryButton(
                             text = t("login_password_submit"),
                             onClick = {
-                                if (password.isEmpty()) localError = t("login_password_label") else vm.submitPassword(password)
+                                if (password.isEmpty()) localError = passwordRequired else vm.submitPassword(password)
                             },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !vm.authBusy,
@@ -386,7 +389,7 @@ fun LoginScreen(
                             onClick = {
                                 val cleaned = phone.replace(" ", "").replace("-", "").replace("(", "").replace(")", "")
                                 if (!cleaned.startsWith("+") || cleaned.count { it.isDigit() } < 7) {
-                                    localError = t("login_phone_invalid")
+                                    localError = phoneInvalid
                                 } else {
                                     forcePhone = false
                                     vm.loginWithPhone(cleaned)

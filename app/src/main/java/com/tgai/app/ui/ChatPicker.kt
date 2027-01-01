@@ -44,7 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tgai.app.data.ChatKind
+import com.tgai.app.data.LocalLang
 import com.tgai.app.data.t
+import com.tgai.app.data.tr
 import com.tgai.app.telegram.AuthState
 import com.tgai.app.telegram.ChatInfo
 import com.tgai.app.telegram.TelegramEngine
@@ -83,6 +85,7 @@ fun ChatPickerDialog(
     var message by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val lang = LocalLang.current
 
     LaunchedEffect(ready) {
         if (!ready) return@LaunchedEffect
@@ -90,7 +93,7 @@ fun ChatPickerDialog(
         loadError = null
         val res = runCatching { TelegramEngine.loadChatList(120) }
         res.onSuccess { chats = it }
-        res.onFailure { loadError = it.message ?: t("picker_error"); chats = emptyList() }
+        res.onFailure { loadError = it.message ?: tr(lang, "picker_error"); chats = emptyList() }
     }
 
     fun isSelected(info: ChatInfo): Boolean {
@@ -149,12 +152,12 @@ fun ChatPickerDialog(
         scope.launch {
             val info = vm.resolveUsername(raw)
             if (info == null) {
-                message = t("picker_username_not_found")
+                message = tr(lang, "picker_username_not_found")
             } else if (!matchesMode(info)) {
-                message = t("picker_username_not_found")
+                message = tr(lang, "picker_username_not_found")
             } else {
                 val added = addSelected(info)
-                message = t("picker_username_added", info.title)
+                message = tr(lang, "picker_username_added", info.title)
                 if (added) username = ""
             }
             adding = false
@@ -234,9 +237,10 @@ fun ChatPickerDialog(
                         compact = true,
                     )
                 }
-                if (!message.isNullOrBlank()) {
+                val msg = message
+                if (!msg.isNullOrBlank()) {
                     Spacer(Modifier.height(4.dp))
-                    InfoNote(text = message, tint = c.accentSecondary)
+                    InfoNote(text = msg, tint = c.accentSecondary)
                 }
                 Spacer(Modifier.height(8.dp))
 

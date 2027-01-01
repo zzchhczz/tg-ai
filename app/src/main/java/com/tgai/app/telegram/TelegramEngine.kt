@@ -231,7 +231,6 @@ object TelegramEngine {
 
     private fun recreateClient() {
         scope.launch {
-            runCatching { client?.close() }
             synchronized(this@TelegramEngine) { client = null }
             val ctx = appContext
             if (ctx != null) {

@@ -71,13 +71,16 @@ fun StyleScreen(vm: AppViewModel) {
     val settings = vm.settings
     val customAccent = remember(settings.customAccentHex) { parseAccentColor(settings.customAccentHex) }
     var showCustomDialog by remember { mutableStateOf(false) }
+    val bgImportedText = t("style_bg_imported")
+    val fontImportedText = t("style_font_imported")
+    val imageFailText = t("style_image_fail")
 
     val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             val ok = runCatching { vm.importBackground(uri) }.getOrDefault(false)
             Toast.makeText(
                 context,
-                if (ok) t("style_bg_imported") else t("style_image_fail"),
+                if (ok) bgImportedText else imageFailText,
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -87,7 +90,7 @@ fun StyleScreen(vm: AppViewModel) {
             val ok = runCatching { vm.importFont(uri) }.getOrDefault(false)
             Toast.makeText(
                 context,
-                if (ok) t("style_font_imported") else t("style_image_fail"),
+                if (ok) fontImportedText else imageFailText,
                 Toast.LENGTH_SHORT,
             ).show()
         }
