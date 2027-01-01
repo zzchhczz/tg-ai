@@ -2,7 +2,8 @@
 # tg-ai — автоустановка.
 #   git clone https://github.com/zzchhczz/tg-ai.git && cd tg-ai && bash install.sh
 #
-# Режим выбирается сам: Termux -> mini (телефон), Linux -> full (сервер).
+# Termux -> mini: собирает и запускает мастер настройки (пишет mini/config.json).
+# Linux  -> full: правит full/config.go (там настройки в коде) и собирает.
 # Принудительно:  bash install.sh mini   |   bash install.sh full
 set -euo pipefail
 
@@ -36,42 +37,43 @@ fi
 echo "==> $(go version)"
 
 case "$MODE" in
-  mini) DIR="$ROOT/mini"; CFG="$DIR/main.go";   BIN="tg-ai-mini" ;;
-  full) DIR="$ROOT/full"; CFG="$DIR/config.go"; BIN="tg-ai" ;;
+  mini) DIR="$ROOT/mini"; BIN="tg-ai-mini" ;;
+  full) DIR="$ROOT/full"; BIN="tg-ai" ;;
   *) echo "режим должен быть mini или full" >&2; exit 1 ;;
 esac
 
-# ---------- конфиг: подставить номер / пароль / ключ вместо заглушек ----------
-if grep -q 'sk-or-v1-\.\.\.' "$CFG"; then
+# ---------- full: конфиг в config.go — подставляем заглушки ----------
+if [ "$MODE" = "full" ] && grep -q 'sk-or-v1-\.\.\.' "$DIR/config.go"; then
+  CFG="$DIR/config.go"
   echo
   echo "==> Настройки (запишутся в $CFG)"
   read -r -p "Номер Telegram (+7999…): " PHONE
-  read -r -p "Пароль 2FA (виден при вводе — так надо): " PASS
+  read -r -p "Пароль 2FA: " PASS
   read -r -p "Ключ OpenRouter (sk-or-v1-…): " KEY
-
   PHONE="$(printf '%s' "$PHONE" | tr -d '[:space:]')"
   PASS="$(printf '%s' "$PASS" | tr -d '\r\n')"
   KEY="$(printf '%s' "$KEY" | tr -d '[:space:]')"
-
-  # значение -> Go-строковый литерал ("..." с экранированием), затем
-  # экранирование для sed-замены (\, &, |)
   go_lit()  { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/[\\"]/\\&/g')"; }
   sed_lit() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
-
   sed -i "s|\"+79991234567\"|$(sed_lit "$(go_lit "$PHONE")")|" "$CFG"
   sed -i "s|\"пароль-2FA\"|$(sed_lit "$(go_lit "$PASS")")|" "$CFG"
   sed -i "s|\"sk-or-v1-\.\.\.\"|$(sed_lit "$(go_lit "$KEY")")|" "$CFG"
-  echo "==> Конфиг обновлён"
 fi
 
 # ---------- сборка ----------
+cd "$DIR"
 echo "==> go mod tidy"
-( cd "$DIR" && go mod tidy )
-echo "==> go build"
-( cd "$DIR" && go build -trimpath -ldflags="-s -w" -o "$BIN" . )
+go mod tidy
+echo "==> go build (первый раз 3–5 минут, тишина — это нормально)"
+go build -trimpath -ldflags="-s -w" -o "$BIN" .
 echo "==> собрано: $DIR/$BIN"
 
-# ---------- первый запуск (ввод кода из Telegram) ----------
+# ---------- mini: мастер настройки (config.json) ----------
+if [ "$MODE" = "mini" ] && [ ! -f config.json ]; then
+  echo
+  ./"$BIN" -setup
+fi
+
 if is_termux; then termux-wake-lock 2>/dev/null || true; fi
 
 echo
@@ -79,10 +81,9 @@ echo "==> Сейчас запустится вход: введи код из ч�
 if [ "$MODE" = "full" ]; then
   echo "    После входа: Ctrl+C и в фоне —  cd $DIR && ./tg-ai -daemon"
 else
-  echo "    После входа просто оставь Termux работать (или tmux: Ctrl+B, D)."
+  echo "    Фон: tmux (Ctrl+B, D) или nohup ./$BIN > log.txt 2>&1 &"
+  echo "    Перенастроить позже: ./$BIN -setup   (правит config.json, без пересборки)"
 fi
-echo "    ID чатов для allow/PrivateChats появятся в логе: incoming {\"chat\": ...}"
 echo
 
-cd "$DIR"
 exec "./$BIN"

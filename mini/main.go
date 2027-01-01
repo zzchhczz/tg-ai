@@ -1,9 +1,8 @@
 // tg-ai-mini — микро-версия Telegram-автоответчика для Termux.
 // Один файл, один бинарник: личка → OpenRouter → «печатает…» → ответ.
 //
-//	cd tg-ai-mini && go mod tidy && go build -o tg-ai-mini .
-//	termux-wake-lock
-//	./tg-ai-mini
+//	./tg-ai-mini -setup    # интерактивная настройка → config.json
+//	./tg-ai-mini           # запуск (сессия в session/session.json)
 package main
 
 import (
@@ -15,15 +14,18 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"math"
 	mrand "math/rand/v2"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -39,95 +41,424 @@ import (
 	"go.uber.org/zap"
 )
 
-// ============================ НАСТРОЙКИ ============================
-const (
-	phone    = "+79991234567" // номер в международном формате
-	password = "пароль-2FA"   // пароль двухфакторной аутентификации
-	apiKey   = "sk-or-v1-..." // ключ OpenRouter
+// ============================ КОНФИГ (config.json) ============================
 
-	sessionDir = "session" // тут будет session.json после входа
-)
+// Config — всё, что пишется в config.json (мастер -setup заполняет это само).
+type Config struct {
+	Phone    string `json:"phone"`
+	Password string `json:"password"`
+	APIKey   string `json:"api_key"`
 
-// Кому отвечать (id из лога: incoming {"chat": 123456789}).
-// Пусто = отвечать ВСЕМ в личке и в обычных группах (удобно для теста).
-var allow = map[int64]bool{}
+	// Модель и генерация
+	Model             string  `json:"model"`
+	Temperature       float64 `json:"temperature"`
+	TopP              float64 `json:"top_p"` // 0 = не отправлять
+	TopK              int     `json:"top_k"` // 0 = не отправлять
+	MinP              float64 `json:"min_p"` // 0 = не отправлять
+	PresencePenalty   float64 `json:"presence_penalty"`
+	FrequencyPenalty  float64 `json:"frequency_penalty"`
+	RepetitionPenalty float64 `json:"repetition_penalty"`
+	MaxTokens         int     `json:"max_tokens"`
+	HistoryLimit      int     `json:"history_limit"`
 
-// ---------- Модель и её параметры ----------
-type chatSettings struct {
-	Model             string  // id модели на OpenRouter
-	Temperature       float64 // 0 = не отправлять (дефолт модели)
-	TopP              float64 // 0 = не отправлять; 0..1
-	TopK              int     // 0 = не отправлять
-	MinP              float64 // 0 = не отправлять
-	PresencePenalty   float64 // 0 = не отправлять
-	FrequencyPenalty  float64 // 0 = не отправлять
-	RepetitionPenalty float64 // 0 = не отправлять
-	MaxTokens         int     // длина ответа
-	HistoryLimit      int     // сколько последних сообщений чата давать модели
+	// Зрение и рассуждение
+	SupportsImages bool   `json:"supports_images"` // модель видит картинки
+	MaxImageBytes  int    `json:"max_image_bytes"`
+	Reasoning      string `json:"reasoning"` // "off" | "low" | "medium" | "high" | "max"
 
-	SupportsImages bool // модель видит картинки? true → шлём фото из чата (deepseek v4.1 flash умеет; для текстовых моделей — false)
-	MaxImageBytes  int  // потолок размера фото, байт
+	// Тайминги (в секундах)
+	DelayMinSec  float64 `json:"delay_min_sec"` // случайная задержка перед ответом
+	DelayMaxSec  float64 `json:"delay_max_sec"`
+	TypingMinCPS float64 `json:"typing_min_cps"` // скорость «печатает…», симв/сек
+	TypingMaxCPS float64 `json:"typing_max_cps"`
+	MaxTypingSec float64 `json:"max_typing_sec"`
+	MinGapSec    float64 `json:"min_gap_sec"` // пауза между любыми отправками
+	MaxPerHour   int     `json:"max_per_hour"`
 
-	// Режим рассуждения: "off" (выкл) | "low" | "medium" | "high" | "max"
-	// (для моделей, которые умеют думать; рассуждение не попадает в ответ)
-	Reasoning string
+	// Кому отвечать (id из лога: incoming {"chat": ...}); пусто = всем
+	Allow []int64 `json:"allow"`
 
-	LearnPeople  bool // добавлять в промпт «кто есть кто» из studyChats
-	MaxPeople    int  // сколько людей перечислять в промпте (0 = все)
-	StyleSamples int  // сколько моих сообщений из studyChats брать как пример стиля
-}
+	// Чаты, которые изучить при старте (стиль + люди)
+	StudyChats   []studyChat `json:"study_chats"`
+	LearnPeople  bool        `json:"learn_people"`
+	MaxPeople    int         `json:"max_people"`
+	StyleSamples int         `json:"style_samples"`
 
-var settings = chatSettings{
-	Model:             "deepseek/deepseek-v4.1-flash",
-	Temperature:       0.85,
-	TopP:              0,
-	TopK:              0,
-	MinP:              0,
-	PresencePenalty:   0,
-	FrequencyPenalty:  0,
-	RepetitionPenalty: 0,
-	MaxTokens:         250,
-	HistoryLimit:      10,
-	SupportsImages:    true,
-	MaxImageBytes:     5 << 20,
-	Reasoning:         "off",
-	LearnPeople:       true,
-	MaxPeople:         40,
-	StyleSamples:      60,
-}
+	// Промпты; пусто = встроенный
+	SystemPrompt string `json:"system_prompt"`
+	ExtraPrompt  string `json:"extra_prompt"`
 
-// Чаты, которые изучить при старте: мои сообщения → примеры стиля (в промпт),
-// участники → «кто есть кто». Last — сколько последних сообщений прочитать.
-// id чата — из лога: incoming {"chat": ...} (группа/супергруппа — с минусом).
-var studyChats = []studyChat{
-	// {ChatID: 123456789, Last: 200},       // личка с кем-то
-	// {ChatID: -1001234567890, Last: 300},  // супергруппа
+	SessionDir string `json:"session_dir"`
 }
 
 type studyChat struct {
-	ChatID int64
-	Last   int
+	ChatID int64 `json:"chat_id"`
+	Last   int   `json:"last"` // сколько последних сообщений прочитать
 }
 
-// Системный промпт (персона). Пусто = встроенный prompt ниже.
-var systemPrompt = ""
+func defaultConfig() Config {
+	return Config{
+		Model:          "deepseek/deepseek-v4.1-flash",
+		Temperature:    0.85,
+		MaxTokens:      250,
+		HistoryLimit:   10,
+		SupportsImages: true,
+		MaxImageBytes:  5 << 20,
+		Reasoning:      "off",
+		DelayMinSec:    10,
+		DelayMaxSec:    180,
+		TypingMinCPS:   2.5,
+		TypingMaxCPS:   5,
+		MaxTypingSec:   60,
+		MinGapSec:      20,
+		MaxPerHour:     15,
+		LearnPeople:    true,
+		MaxPeople:      40,
+		StyleSamples:   60,
+		SessionDir:     "session",
+	}
+}
 
-// Доп. промпт: доклеивается в конец системного (после выученного контекста).
-// Например: "Если спрашивают про работу — говори, что уточню позже."
-var extraPrompt = ""
+func (c *Config) normalize() {
+	d := defaultConfig()
+	if strings.TrimSpace(c.Model) == "" {
+		c.Model = d.Model
+	}
+	c.Reasoning = strings.ToLower(strings.TrimSpace(c.Reasoning))
+	if c.Reasoning == "" {
+		c.Reasoning = "off"
+	}
+	if c.MaxTokens <= 0 {
+		c.MaxTokens = d.MaxTokens
+	}
+	if c.HistoryLimit <= 0 {
+		c.HistoryLimit = d.HistoryLimit
+	}
+	if c.MaxImageBytes <= 0 {
+		c.MaxImageBytes = d.MaxImageBytes
+	}
+	if c.DelayMinSec <= 0 {
+		c.DelayMinSec = d.DelayMinSec
+	}
+	if c.DelayMaxSec <= 0 {
+		c.DelayMaxSec = d.DelayMaxSec
+	}
+	if c.DelayMaxSec < c.DelayMinSec {
+		c.DelayMinSec, c.DelayMaxSec = c.DelayMaxSec, c.DelayMinSec
+	}
+	if c.TypingMinCPS <= 0 {
+		c.TypingMinCPS = d.TypingMinCPS
+	}
+	if c.TypingMaxCPS <= 0 {
+		c.TypingMaxCPS = d.TypingMaxCPS
+	}
+	if c.TypingMaxCPS < c.TypingMinCPS {
+		c.TypingMinCPS, c.TypingMaxCPS = c.TypingMaxCPS, c.TypingMinCPS
+	}
+	if c.MaxTypingSec <= 0 {
+		c.MaxTypingSec = d.MaxTypingSec
+	}
+	if c.MinGapSec < 0 {
+		c.MinGapSec = 0
+	}
+	if c.MaxPerHour <= 0 {
+		c.MaxPerHour = d.MaxPerHour
+	}
+	if c.MaxPeople < 0 {
+		c.MaxPeople = 0
+	}
+	if c.StyleSamples < 0 {
+		c.StyleSamples = 0
+	}
+	if c.SessionDir == "" {
+		c.SessionDir = d.SessionDir
+	}
+}
 
-// ---------- Тайминги и лимиты ----------
+func loadConfig(path string) (Config, error) {
+	c := defaultConfig()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return c, fmt.Errorf("нет файла %s — запусти './tg-ai-mini -setup'", path)
+		}
+		return c, err
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	c.normalize()
+	if strings.TrimSpace(c.Phone) == "" || strings.TrimSpace(c.APIKey) == "" {
+		return c, errors.New("в config.json не заполнены phone или api_key — запусти './tg-ai-mini -setup'")
+	}
+	return c, nil
+}
+
+// ---- рантайм-переменные, которые заполняются из конфига ----
+
 var (
-	delayMin     = 10 * time.Second // случайная задержка перед ответом
+	cfg          Config
+	settings     chatSettings
+	allow        = map[int64]bool{}
+	studyChats   []studyChat
+	systemPrompt = ""
+	extraPrompt  = ""
+
+	delayMin     = 10 * time.Second
 	delayMax     = 3 * time.Minute
-	typingMinCPS = 2.5 // символов/сек в «печатает…»
+	typingMinCPS = 2.5
 	typingMaxCPS = 5.0
 	maxTyping    = 60 * time.Second
-	minGap       = 20 * time.Second // пауза между любыми отправками
-	maxPerHour   = 15               // ответов в час
+	minGap       = 20 * time.Second
+	maxPerHour   = 15
 )
 
-// Встроенный системный промпт (используется, если systemPrompt пуст).
+type chatSettings struct {
+	Model             string
+	Temperature       float64
+	TopP              float64
+	TopK              int
+	MinP              float64
+	PresencePenalty   float64
+	FrequencyPenalty  float64
+	RepetitionPenalty float64
+	MaxTokens         int
+	HistoryLimit      int
+	SupportsImages    bool
+	MaxImageBytes     int
+	Reasoning         string
+	LearnPeople       bool
+	MaxPeople         int
+	StyleSamples      int
+}
+
+func secs(f float64) time.Duration {
+	return time.Duration(f * float64(time.Second))
+}
+
+func applyConfig(c Config) {
+	cfg = c
+	settings = chatSettings{
+		Model:             c.Model,
+		Temperature:       c.Temperature,
+		TopP:              c.TopP,
+		TopK:              c.TopK,
+		MinP:              c.MinP,
+		PresencePenalty:   c.PresencePenalty,
+		FrequencyPenalty:  c.FrequencyPenalty,
+		RepetitionPenalty: c.RepetitionPenalty,
+		MaxTokens:         c.MaxTokens,
+		HistoryLimit:      c.HistoryLimit,
+		SupportsImages:    c.SupportsImages,
+		MaxImageBytes:     c.MaxImageBytes,
+		Reasoning:         c.Reasoning,
+		LearnPeople:       c.LearnPeople,
+		MaxPeople:         c.MaxPeople,
+		StyleSamples:      c.StyleSamples,
+	}
+	delayMin = secs(c.DelayMinSec)
+	delayMax = secs(c.DelayMaxSec)
+	typingMinCPS = c.TypingMinCPS
+	typingMaxCPS = c.TypingMaxCPS
+	maxTyping = secs(c.MaxTypingSec)
+	minGap = secs(c.MinGapSec)
+	maxPerHour = c.MaxPerHour
+	allow = make(map[int64]bool, len(c.Allow))
+	for _, id := range c.Allow {
+		allow[id] = true
+	}
+	studyChats = c.StudyChats
+	systemPrompt = c.SystemPrompt
+	extraPrompt = c.ExtraPrompt
+}
+
+// ---------------- мастер настройки (-setup) ----------------
+
+func runSetup(path string) error {
+	c := defaultConfig()
+	if b, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(b, &c)
+		c.normalize()
+	}
+
+	rd := bufio.NewReader(os.Stdin)
+	readLine := func() string {
+		s, _ := rd.ReadString('\n')
+		return strings.TrimSpace(s)
+	}
+	askStr := func(label, def string) string {
+		if def != "" {
+			fmt.Printf("%s [%s]: ", label, def)
+		} else {
+			fmt.Printf("%s: ", label)
+		}
+		v := readLine()
+		if v == "" {
+			return def
+		}
+		return v
+	}
+	askFloat := func(label string, def float64) float64 {
+		for {
+			v := askStr(label, strconv.FormatFloat(def, 'f', -1, 64))
+			f, err := strconv.ParseFloat(strings.ReplaceAll(v, ",", "."), 64)
+			if err == nil {
+				return f
+			}
+			fmt.Println("  это не число — введи ещё раз")
+		}
+	}
+	askInt := func(label string, def int) int {
+		for {
+			v := askStr(label, strconv.Itoa(def))
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			if err == nil {
+				return n
+			}
+			fmt.Println("  это не целое число — введи ещё раз")
+		}
+	}
+	askBool := func(label string, def bool) bool {
+		hint := "y/N"
+		if def {
+			hint = "Y/n"
+		}
+		fmt.Printf("%s [%s]: ", label, hint)
+		switch strings.ToLower(readLine()) {
+		case "":
+			return def
+		case "y", "yes", "д", "да", "1", "true", "+":
+			return true
+		default:
+			return false
+		}
+	}
+
+	fmt.Println("== Настройка tg-ai-mini ==")
+	fmt.Println("Enter = оставить значение в квадратных скобках.")
+	fmt.Println()
+
+	fmt.Println("--- Telegram ---")
+	c.Phone = askStr("Номер телефона (+7999…)", c.Phone)
+	c.Password = askStr("Пароль 2FA", c.Password)
+
+	fmt.Println()
+	fmt.Println("--- OpenRouter ---")
+	c.APIKey = askStr("Ключ API (sk-or-v1-…)", c.APIKey)
+	c.Model = askStr("Модель", c.Model)
+	c.SupportsImages = askBool("Модель видит картинки (пересылать ей фото)?", c.SupportsImages)
+	c.Reasoning = askStr("Режим рассуждения (off/low/medium/high/max)", c.Reasoning)
+
+	fmt.Println()
+	fmt.Println("--- Генерация ---")
+	c.Temperature = askFloat("temperature (0 = не отправлять)", c.Temperature)
+	c.TopP = askFloat("top_p (0 = не отправлять)", c.TopP)
+	c.MaxTokens = askInt("max_tokens (длина ответа)", c.MaxTokens)
+	c.HistoryLimit = askInt("Сколько последних сообщений чата помнить", c.HistoryLimit)
+
+	fmt.Println()
+	fmt.Println("--- Тайминги и лимиты ---")
+	c.DelayMinSec = askFloat("Мин. задержка перед ответом, сек", c.DelayMinSec)
+	c.DelayMaxSec = askFloat("Макс. задержка перед ответом, сек", c.DelayMaxSec)
+	c.TypingMinCPS = askFloat("Скорость печати ОТ, симв/сек", c.TypingMinCPS)
+	c.TypingMaxCPS = askFloat("Скорость печати ДО, симв/сек", c.TypingMaxCPS)
+	c.MaxTypingSec = askFloat("Макс. длительность «печатает…», сек", c.MaxTypingSec)
+	c.MinGapSec = askFloat("Пауза между любыми отправками, сек", c.MinGapSec)
+	c.MaxPerHour = askInt("Максимум ответов в час", c.MaxPerHour)
+
+	fmt.Println()
+	fmt.Println("--- Кому отвечать ---")
+	fmt.Println("  (id из лога: incoming {\"chat\": 123456789}; пусто = отвечать всем)")
+	c.Allow = parseIDs(askStr("ID чатов через запятую", joinIDs(c.Allow)))
+
+	fmt.Println()
+	fmt.Println("--- Изучение чатов (стиль и люди) ---")
+	fmt.Println("  (формат «id:сколько», через запятую; пусто = не изучать)")
+	c.StudyChats = parseStudy(askStr("Чаты для изучения", joinStudy(c.StudyChats)))
+
+	fmt.Println()
+	fmt.Println("--- Промпт ---")
+	c.ExtraPrompt = askStr("Доп. промпт одной строкой (пусто = нет)", c.ExtraPrompt)
+
+	c.normalize()
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("\nСохранено: %s\n", path)
+	fmt.Println("Системный промпт сейчас встроенный. Если хочешь свой — поправь system_prompt в файле.")
+	if askBool("Открыть "+path+" в редакторе", false) {
+		editor := os.Getenv("EDITOR")
+		if editor == "" {
+			editor = "nano"
+		}
+		cmd := exec.Command(editor, path)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		_ = cmd.Run()
+	}
+	fmt.Println("Готово. Запуск: ./tg-ai-mini")
+	return nil
+}
+
+func parseIDs(s string) []int64 {
+	var out []int64
+	for _, p := range strings.Split(s, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if id, err := strconv.ParseInt(p, 10, 64); err == nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func joinIDs(ids []int64) string {
+	parts := make([]string, 0, len(ids))
+	for _, id := range ids {
+		parts = append(parts, strconv.FormatInt(id, 10))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func parseStudy(s string) []studyChat {
+	var out []studyChat
+	for _, p := range strings.Split(s, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		idStr, lastStr, _ := strings.Cut(p, ":")
+		id, err := strconv.ParseInt(strings.TrimSpace(idStr), 10, 64)
+		if err != nil {
+			continue
+		}
+		last := 200
+		if strings.TrimSpace(lastStr) != "" {
+			if n, err := strconv.Atoi(strings.TrimSpace(lastStr)); err == nil && n > 0 {
+				last = n
+			}
+		}
+		out = append(out, studyChat{ChatID: id, Last: last})
+	}
+	return out
+}
+
+func joinStudy(list []studyChat) string {
+	parts := make([]string, 0, len(list))
+	for _, sc := range list {
+		parts = append(parts, fmt.Sprintf("%d:%d", sc.ChatID, sc.Last))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// ============================ ПРОМПТ ============================
+
+// Встроенный системный промпт (используется, если system_prompt в config.json пуст).
 const prompt = `Ты — я, владелец этого Telegram-аккаунта. Ты не ИИ, не бот, не ассистент и не помощник: ты просто я и переписываюсь с людьми в мессенджере.
 
 Стиль: по-русски, коротко и разговорно, как живой человек. Обычно 1–2 предложения. Без markdown, списков, канцелярита и фраз вроде «Чем могу помочь?». Можно с маленькой буквы и со сленгом.
@@ -175,6 +506,25 @@ type app struct {
 }
 
 func main() {
+	configPath := flag.String("config", "config.json", "файл настроек")
+	setup := flag.Bool("setup", false, "интерактивная настройка → config.json")
+	flag.Parse()
+
+	if *setup {
+		if err := runSetup(*configPath); err != nil {
+			fmt.Fprintln(os.Stderr, "setup:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	c, err := loadConfig(*configPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "config:", err)
+		os.Exit(1)
+	}
+	applyConfig(c)
+
 	lg, _ := zap.NewDevelopment()
 	defer func() { _ = lg.Sync() }()
 
@@ -188,7 +538,7 @@ func main() {
 }
 
 func run(ctx context.Context, lg *zap.Logger) error {
-	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
+	if err := os.MkdirAll(cfg.SessionDir, 0o700); err != nil {
 		return err
 	}
 	a := &app{
@@ -211,7 +561,7 @@ func run(ctx context.Context, lg *zap.Logger) error {
 
 	client := telegram.NewClient(2040, "b18441a1ff607e10a989891a5462e627", telegram.Options{
 		Logger:         logzap.New(lg.Named("gotd")),
-		SessionStorage: &telegram.FileSessionStorage{Path: filepath.Join(sessionDir, "session.json")},
+		SessionStorage: &telegram.FileSessionStorage{Path: filepath.Join(cfg.SessionDir, "session.json")},
 		UpdateHandler:  upd,
 		// прикидываемся официальным Telegram Desktop
 		Device:   telegram.DeviceTDesktopWindows(),
@@ -220,7 +570,7 @@ func run(ctx context.Context, lg *zap.Logger) error {
 	a.api = client.API()
 
 	flow := auth.NewFlow(
-		auth.Constant(phone, password, auth.CodeAuthenticatorFunc(promptCode)),
+		auth.Constant(cfg.Phone, cfg.Password, auth.CodeAuthenticatorFunc(promptCode)),
 		auth.SendCodeOptions{},
 	)
 
@@ -243,7 +593,10 @@ func run(ctx context.Context, lg *zap.Logger) error {
 			zap.Float64("temperature", settings.Temperature),
 			zap.Float64("top_p", settings.TopP),
 			zap.Int("max_tokens", settings.MaxTokens),
-			zap.Int("история", settings.HistoryLimit))
+			zap.Int("история", settings.HistoryLimit),
+			zap.Duration("задержка_от", delayMin),
+			zap.Duration("задержка_до", delayMax),
+			zap.Int("в_час", maxPerHour))
 		if len(allow) == 0 {
 			lg.Warn("allow пуст: отвечаю ВСЕМ в личке и обычным группам (для теста ок)")
 		}
@@ -429,12 +782,17 @@ func (a *app) onNewMessage(ctx context.Context, e tg.Entities, u *tg.UpdateNewMe
 	}
 
 	if len(allow) > 0 && !allow[chatID] {
+		a.lg.Info("пропуск: чат не в allow (добавь id в config.json → allow)",
+			zap.Int64("chat", chatID))
 		return nil
 	}
 	if user := e.Users[chatID]; user != nil && user.Bot {
+		a.lg.Info("пропуск: пишет бот", zap.Int64("chat", chatID))
 		return nil
 	}
 	if a.isKilled(chatID) {
+		a.lg.Info("пропуск: чат заглушён (/start со своего аккаунта — включить)",
+			zap.Int64("chat", chatID))
 		return nil
 	}
 
@@ -444,7 +802,9 @@ func (a *app) onNewMessage(ctx context.Context, e tg.Entities, u *tg.UpdateNewMe
 		image = a.downloadImage(ctx, msg)
 	}
 	if text == "" && image == "" {
-		return nil // не текст и не картинка — пропускаем
+		a.lg.Info("пропуск: не текст и не картинка (медиа/стикер/сервисное)",
+			zap.Int64("chat", chatID))
+		return nil
 	}
 	if text == "" {
 		text = "[прислали фото без подписи]"
@@ -926,7 +1286,7 @@ func (a *app) ask(ctx context.Context, history []histMsg) (string, usageInfo, er
 	if err != nil {
 		return "", u, err
 	}
-	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("HTTP-Referer", "https://github.com/zzchhczz/tg-ai")
 	req.Header.Set("X-Title", "tg-ai-mini")

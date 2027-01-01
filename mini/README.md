@@ -1,90 +1,33 @@
 # tg-ai-mini — телефонная микро-версия для Termux
 
-Один файл `main.go`, один бинарник. Отвечает в личке (и в обычных группах, если
-`allow` пуст): случайная задержка → OpenRouter → медленное «печатает…» → ответ.
+Один файл `main.go`, один бинарник + `config.json`. Отвечает в личке (и в
+обычных группах, если `allow` пуст): случайная задержка → OpenRouter →
+медленное «печатает…» → ответ.
 
-## Что нужно
+## Настройка: мастер `-setup`
 
-- Termux (F-Droid или GitHub, не Play Store), `pkg install golang` (1.26+).
-- Ключ OpenRouter, номер и пароль 2FA.
+Ничего в коде править не надо. Всё спрашивается интерактивно и пишется в
+`config.json` (повторный запуск `./tg-ai-mini -setup` — переспросит с текущими
+значениями, Enter = оставить):
 
-## Настройки (вверху `main.go`)
-
-```go
-const (
-	phone    = "+79991234567"
-	password = "пароль-2FA"
-	apiKey   = "sk-or-v1-..."
-)
-
-// Кому отвечать: id из лога (incoming {"chat": 123456789}).
-// Пусто = отвечать всем в личке и обычным группам.
-var allow = map[int64]bool{}
-
-// Модель и её ручки. Нули = поле не отправлять (дефолт провайдера).
-var settings = chatSettings{
-	Model:             "deepseek/deepseek-v4.1-flash", // любая модель OpenRouter
-	Temperature:       0.85,
-	TopP:              0,    // 0..1, 0 = не отправлять
-	TopK:              0,
-	MinP:              0,
-	PresencePenalty:   0,
-	FrequencyPenalty:  0,
-	RepetitionPenalty: 0,
-	MaxTokens:         250,  // длина ответа
-	HistoryLimit:      10,   // сколько последних сообщений чата давать модели
-
-	SupportsImages: true,    // модель видит фото (deepseek v4.1 flash умеет; для текстовых — false)
-	MaxImageBytes:  5 << 20, // потолок размера фото
-
-	Reasoning: "off",        // режим рассуждения: "off" | "low" | "medium" | "high" | "max"
-
-	LearnPeople:  true, // добавлять в промпт «кто есть кто» из studyChats
-	MaxPeople:    40,   // сколько людей перечислять (0 = все)
-	StyleSamples: 60,   // сколько моих сообщений из studyChats брать как стиль
-}
-
-// Чаты, которые изучить при старте: мои сообщения → примеры стиля,
-// участники → «кто есть кто». Last — сколько последних сообщений прочитать.
-var studyChats = []studyChat{
-	// {ChatID: 123456789, Last: 200},       // личка с кем-то
-	// {ChatID: -1001234567890, Last: 300},  // супергруппа
-}
-
-// Пусто = встроенный prompt ниже. Можно написать свой системный промпт.
-var systemPrompt = ""
-
-// Доп. промпт: доклеивается в конец (после выученного контекста).
-var extraPrompt = ""
+```bash
+./tg-ai-mini -setup
 ```
 
-### Что даёт каждая ручка
+Что спрашивает:
 
-- **`Model`** — id модели на OpenRouter. По умолчанию
-  `deepseek/deepseek-v4.1-flash` ($0.05/$0.24 за 1M токенов, контекст 1M).
-  Любую другую — просто строкой с openrouter.ai.
-- **`Temperature`, `TopP`, `TopK`, `MinP`, `Presence/Frequency/RepetitionPenalty`** —
-  семплеры; `0` = не отправлять (провайдер применит свои дефолты).
-- **`Reasoning`** — `"low"`/`"medium"`/`"high"`: уезжает как
-  `reasoning: {effort, exclude: true}` — модель думает дольше, но «мысли» не
-  попадают в ответ. `"off"` — обычный режим. Работает для моделей с reasoning
-  (deepseek v4.1 flash умеет); для остальных просто игнорируется.
-- **`SupportsImages: true`** — бот скачивает фото из сообщения (самый крупный
-  размер в пределах `MaxImageBytes`, либо документ `image/*`), кодирует в
-  `data:`-URL и кладёт в `content` как `image_url`. **Нужна модель с image
-  input** — если модель слепая, OpenRouter вернёт 400; тогда выключи обратно.
-- **`studyChats`** — при старте вычитывается история: твои (`out`) сообщения
-  идут в промпт как «как я пишу, подражай этому стилю» (до `StyleSamples`,
-  каждое обрезается до 200 символов), а встретившиеся пользователи — в список
-  «Люди, с которыми я общаюсь» (до `MaxPeople`). Чаты — по id из лога, группы
-  с минусом. Медиа без текста пропускаются.
-- **`systemPrompt` / `extraPrompt`** — свой системный промпт и добавка к нему.
+| Блок | Вопросы |
+|---|---|
+| Telegram | номер, пароль 2FA |
+| OpenRouter | ключ API, модель, «видит ли модель картинки?», режим рассуждения |
+| Генерация | temperature, top_p, max_tokens, история сообщений |
+| Тайминги | мин/макс задержка перед ответом (сек), скорость печати от/до (симв/с), макс. длительность «печатает…», пауза между отправками, ответов в час |
+| Кому отвечать | id чатов через запятую (пусто = всем) |
+| Изучение чатов | `id:сколько` через запятую — вычитывается история: твои сообщения → стиль, участники → «кто есть кто» |
+| Промпт | доп. промпт одной строкой |
 
-В логе после каждого ответа печатается расход:
-
-```
-ответил {"chat": 123, "text": "...", "prompt_tokens": 680, "completion_tokens": 42, "cost_usd": 0.000044}
-```
+В конце предлагает открыть `config.json` в редакторе — там же `system_prompt`
+(пусто = встроенный) и остальные поля.
 
 ## Запуск
 
@@ -93,11 +36,81 @@ cd ~/tg-ai/mini
 go mod tidy
 go build -trimpath -ldflags="-s -w" -o tg-ai-mini .
 termux-wake-lock
-./tg-ai-mini
+./tg-ai-mini            # первый раз спросит код из Telegram (чат с Telegram)
 ```
 
-Первый запуск спросит код из Telegram (чат с Telegram, не SMS). Сессия ляжет
-в `session/session.json`.
+Сессия ляжет в `session/session.json` (путь меняется `session_dir` в конфиге).
+
+## Если не отвечает — смотри лог
+
+Каждый пропуск теперь логируется с причиной:
+
+```
+пропуск: чат не в allow (добавь id в config.json → allow) {"chat": 123456789}
+пропуск: пишет бот
+пропуск: чат заглушён (/start со своего аккаунта — включить)
+пропуск: не текст и не картинка (медиа/стикер/сервисное)
+incoming  {"chat": 123456789, "фото": false, "text": "..."}
+ответ через {"chat": 123456789, "delay": "1m32s"}
+ответил   {"chat": 123456789, "text": "...", "prompt_tokens": 680, "completion_tokens": 42, "cost_usd": 0.000044}
+openrouter {"chat": ..., "error": "..."}          ← ошибка запроса к модели
+```
+
+Фильтр, чтобы не утонуть в debug-пингах:
+
+```bash
+./tg-ai-mini 2>&1 | grep -iE "incoming|ответ|пропуск|openrouter|access hash|error"
+```
+
+## config.json целиком (значения по умолчанию)
+
+```json
+{
+  "phone": "+79991234567",
+  "password": "пароль-2FA",
+  "api_key": "sk-or-v1-...",
+  "model": "deepseek/deepseek-v4.1-flash",
+  "temperature": 0.85,
+  "top_p": 0,
+  "top_k": 0,
+  "min_p": 0,
+  "presence_penalty": 0,
+  "frequency_penalty": 0,
+  "repetition_penalty": 0,
+  "max_tokens": 250,
+  "history_limit": 10,
+  "supports_images": true,
+  "max_image_bytes": 5242880,
+  "reasoning": "off",
+  "delay_min_sec": 10,
+  "delay_max_sec": 180,
+  "typing_min_cps": 2.5,
+  "typing_max_cps": 5,
+  "max_typing_sec": 60,
+  "min_gap_sec": 20,
+  "max_per_hour": 15,
+  "allow": [],
+  "study_chats": [],
+  "learn_people": true,
+  "max_people": 40,
+  "style_samples": 60,
+  "system_prompt": "",
+  "extra_prompt": "",
+  "session_dir": "session"
+}
+```
+
+- `reasoning`: `"off"` | `"low"` | `"medium"` | `"high"` | `"max"` — уходит как
+  `reasoning: {effort, exclude: true}` (мысли не попадают в ответ).
+- `supports_images: true` — бот скачивает фото из сообщения (самый крупный
+  размер ≤ `max_image_bytes` или документ `image/*`) и шлёт его модели как
+  `image_url`. DeepSeek V4.1 Flash читает картинки нативно; для текстовой модели
+  поставь `false`.
+- Нули у `top_p/top_k/min_p/*_penalty` = поле не отправляется (дефолт провайдера).
+- `study_chats`: `[{"chat_id": 123456789, "last": 200}]` — при старте читает
+  последние `last` сообщений чата; твои (out) → примеры стиля (до `style_samples`,
+  каждое обрезается до 200 символов), встреченные пользователи → список людей
+  (до `max_people`, выключается `learn_people: false`).
 
 ## Фон и остановка
 
