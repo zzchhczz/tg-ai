@@ -502,7 +502,7 @@ object BotRuntime {
         val usage = result.usage
         val usageLine = if (usage.promptTokens + usage.completionTokens > 0) {
             " (${usage.promptTokens}+${usage.completionTokens} tok" +
-                (if (usage.costUsd > 0.0) ", $%.5f".format(usage.costUsd).replace(',', '.') + " USD)" else ")")
+                (if (usage.costUsd > 0.0) ", " + String.format(java.util.Locale.US, "%.5f", usage.costUsd) + " USD)" else ")")
         } else {
             ""
         }
