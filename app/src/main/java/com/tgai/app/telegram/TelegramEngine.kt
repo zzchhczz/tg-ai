@@ -67,6 +67,9 @@ object TelegramEngine {
     @Volatile
     private var loggingOut = false
 
+    @Volatile
+    private var pendingTdlibParameters = false
+
     val auth = MutableStateFlow<AuthState>(AuthState.Loading)
     val connection = MutableStateFlow("offline")
     val updates = MutableSharedFlow<TdApi.Update>(extraBufferCapacity = 512)
@@ -90,11 +93,17 @@ object TelegramEngine {
         auth.value = AuthState.Loading
         connection.value = "connecting"
         try {
-            client = Client.create(
+            val created = Client.create(
                 { obj -> if (obj is TdApi.Update) handleUpdate(obj) },
                 { e -> Log.w(TAG, "update error: ${e.message}") },
                 { e -> Log.w(TAG, "TDLib error: ${e.message}") },
             )
+            client = created
+            // TDLib may fire WaitTdlibParameters before Client.create() returned.
+            if (pendingTdlibParameters) {
+                pendingTdlibParameters = false
+                sendTdlibParameters()
+            }
         } catch (t: Throwable) {
             Log.e(TAG, "TDLib init failed", t)
             auth.value = AuthState.Error("TDLib init failed: ${t.message ?: t.javaClass.simpleName}")
@@ -184,6 +193,10 @@ object TelegramEngine {
     }
 
     private fun sendTdlibParameters() {
+        if (client == null) {
+            pendingTdlibParameters = true
+            return
+        }
         val ctx = appContext ?: return
         val bot = AppPrefs.get(ctx).loadBot()
         val apiId = if (bot.apiIdOverride > 0) bot.apiIdOverride else DEFAULT_API_ID

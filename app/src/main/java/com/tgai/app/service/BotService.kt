@@ -83,7 +83,9 @@ class BotService : Service() {
     }
 
     private fun observeAndNotify() {
-        statusJob?.cancel()
+        val previous = statusJob
+        statusJob = null
+        previous?.cancel()
         statusJob = scope.launch {
             combine(BotRuntime.stats, TelegramEngine.auth) { stats, auth -> stats to auth }
                 .collect { (_, _) ->
