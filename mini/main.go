@@ -87,6 +87,7 @@ type Config struct {
 	LinkMaxChars int  `json:"link_max_chars"`
 
 	// Группы (любые: обычные, супергруппы). Пусто = отвечать во всех группах.
+	GroupReplyAll       bool     `json:"group_reply_all"`       // отвечать во ВСЕХ группах (иначе только из group_allow)
 	GroupAllow          []int64  `json:"group_allow"`           // id групп: -123456789 или -1001234567890
 	GroupAllowUsernames []string `json:"group_allow_usernames"` // @username групп/каналов
 	GroupReplyChance    float64  `json:"group_reply_chance"`    // шанс ответить на обычное сообщение, 0..1 (0 = только пинги)
@@ -257,13 +258,14 @@ func loadConfig(path string) (Config, error) {
 // ---- рантайм-переменные, которые заполняются из конфига ----
 
 var (
-	cfg          Config
-	settings     chatSettings
-	allow        = map[int64]bool{} // личка
-	groupAllow   = map[int64]bool{} // группы (пусто = все)
-	studyChats   []studyChat
-	systemPrompt = ""
-	extraPrompt  = ""
+	cfg           Config
+	settings      chatSettings
+	allow         = map[int64]bool{} // личка
+	groupAllow    = map[int64]bool{} // разрешённые группы (пусто = в группах не отвечаем)
+	groupReplyAll = false            // true = отвечать во всех группах
+	studyChats    []studyChat
+	systemPrompt  = ""
+	extraPrompt   = ""
 
 	groupReplyChance  = 0.15
 	groupCooldown     = 5 * time.Minute
@@ -345,6 +347,7 @@ func applyConfig(c Config) {
 	groupReplyChance = c.GroupReplyChance
 	groupCooldown = secs(c.GroupCooldownSec)
 	groupPingAlwaysOn = c.GroupPingAlwaysOn
+	groupReplyAll = c.GroupReplyAll
 	followLinks = c.FollowLinks
 	linkMaxChars = c.LinkMaxChars
 	verbose = c.Verbose
@@ -576,9 +579,10 @@ func runSetup(path string) error {
 	editGroups := func() {
 		header("Группы")
 		fmt.Println("  id групп (-123…, -100…) и/или @ник через запятую (например: @my_chat)")
-		fmt.Println("  пусто = отвечать во ВСЕХ группах")
+		fmt.Println("  пусто = в группах НЕ отвечать вообще (по умолчанию выключено)")
 		ids, names := splitAllowList(askStr("Группы", joinAllowList(c.GroupAllow, c.GroupAllowUsernames)))
 		c.GroupAllow, c.GroupAllowUsernames = ids, names
+		c.GroupReplyAll = askBool("Отвечать во ВСЕХ группах (не только из списка)?", c.GroupReplyAll)
 		c.GroupPingAlwaysOn = askBool("Отвечать ВСЕГДА, если ответили на моё сообщение или упомянули @ник?", c.GroupPingAlwaysOn)
 		c.GroupReplyChance = askFloat("Шанс ответить на обычное сообщение в группе, 0..1 (0 = только пинги)", c.GroupReplyChance)
 		c.GroupCooldownSec = askFloat("Пауза между такими ответами в группе, сек", c.GroupCooldownSec)
@@ -826,7 +830,14 @@ func plural(list []string, one, few, many string) string {
 }
 
 func groupSummary(c *Config) string {
-	parts := []string{"группы: " + allowSummary(c.GroupAllow, c.GroupAllowUsernames, "все")}
+	scope := "выкл"
+	switch {
+	case c.GroupReplyAll:
+		scope = "во всех"
+	case len(c.GroupAllow) > 0 || len(c.GroupAllowUsernames) > 0:
+		scope = allowSummary(c.GroupAllow, c.GroupAllowUsernames, "выкл")
+	}
+	parts := []string{"группы: " + scope}
 	parts = append(parts, "шанс "+ftoa(c.GroupReplyChance))
 	parts = append(parts, "кулдаун "+ftoa(c.GroupCooldownSec)+" с")
 	parts = append(parts, "пинг "+(map[bool]string{true: "да", false: "нет"})[c.GroupPingAlwaysOn])
@@ -1095,8 +1106,11 @@ func run(ctx context.Context, lg uiLog) error {
 		a.username = self.Username
 		lg.Info("вошли в аккаунт",
 			zap.Int64("id", self.ID),
-			zap.String("username", self.Username),
-			zap.Int("allow", len(allow)))
+			zap.String("username", self.Username))
+
+		a.scanDialogs(ctx)  // access hash'и последних диалогов
+		a.resolveLists(ctx) // @ники из allow / group_allow → id
+
 		lg.Info("настройки",
 			zap.String("модель", settings.Model),
 			zap.String("рассуждение", settings.Reasoning),
@@ -1107,15 +1121,25 @@ func run(ctx context.Context, lg uiLog) error {
 			zap.Int("история", settings.HistoryLimit),
 			zap.Duration("задержка_от", delayMin),
 			zap.Duration("задержка_до", delayMax),
-			zap.Int("в_час", maxPerHour))
+			zap.Int("в_час", maxPerHour),
+			zap.Int("allow", len(allow)),
+			zap.Int("group_allow", len(groupAllow)))
 		if len(allow) == 0 {
-			lg.Warn("allow пуст: отвечаю ВСЕМ в личке и обычным группам (для теста ок)")
+			lg.Warn("личка: allow пуст — отвечаю ВСЕМ (кого слушать — раздел «7 Личка»)")
+		} else {
+			lg.Info("личка: отвечаю только из списка allow", zap.Int("кому", len(allow)))
+		}
+		switch {
+		case groupReplyAll:
+			lg.Info("группы: отвечаю во ВСЕХ группах")
+		case len(groupAllow) == 0:
+			lg.Info("группы: выключены (раздел «8 Группы» — впиши @ник/id нужных групп)")
+		default:
+			lg.Info("группы: отвечаю только в разрешённых", zap.Int("сколько", len(groupAllow)))
 		}
 
-		a.scanDialogs(ctx)  // access hash'и последних диалогов
-		a.resolveLists(ctx) // @ники из allow / group_allow → id
-
 		// Изучаем указанные чаты: стиль + люди → в промпт.
+		// (study_chats — только обучение; где отвечать — решают allow/group_allow)
 		a.study(ctx)
 		lg.Info("контекст изучен",
 			zap.Int("моих_сообщений", len(a.style)),
@@ -1398,8 +1422,8 @@ func (a *app) processMessage(ctx context.Context, e tg.Entities, msg *tg.Message
 	}
 
 	if isGroup {
-		if len(groupAllow) > 0 && !groupAllow[chatID] {
-			a.lg.Info("пропуск: группа не в group_allow (добавь id в config.json → group_allow)",
+		if !groupReplyAll && !groupAllow[chatID] {
+			a.lg.Info("пропуск: группа выключена (впиши @ник/id в раздел «8 Группы» или включи «во всех группах»)",
 				zap.Int64("chat", chatID), zap.String("название", a.title(chatID)))
 			return nil
 		}

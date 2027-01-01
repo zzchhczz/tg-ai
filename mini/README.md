@@ -77,11 +77,14 @@
 ## Группы
 
 - Слушаются и обычные группы, и супергруппы (`UpdateNewChannelMessage`).
-- `group_allow` пуст → отвечать во всех группах; иначе только в указанных.
-- Пинг (ответ на моё сообщение / упоминание `@твой_ник`) → отвечает всегда
-  (`group_ping_always_on`).
-- Обычное сообщение → шанс `group_reply_chance` (0.15) и не чаще раз в
-  `group_cooldown_sec` (300 с).
+- **По умолчанию в группах бот молчит.** Отвечает только в чатах из
+  `group_allow` / `group_allow_usernames` (id или @ник). Хочешь во всех —
+  поставь `"group_reply_all": true`.
+- В разрешённой группе: пинг (ответ на моё сообщение / упоминание `@твой_ник`)
+  → отвечает всегда (`group_ping_always_on`); обычное сообщение → шанс
+  `group_reply_chance` (0.15) и не чаще раз в `group_cooldown_sec` (300 с).
+- В логе прочие группы видны, но с причиной:
+  `пропуск: группа выключена (впиши @ник/id в раздел «8 Группы» …) {"chat": -100…, "название": "..."}`.
 - В истории группы сообщения идут как «Имя: текст».
 
 ## Изучение чатов (и групп)
@@ -129,7 +132,7 @@ pkill tg-ai-mini                                 # стоп
   "typing_min_cps": 2.5, "typing_max_cps": 5, "max_typing_sec": 60,
   "min_gap_sec": 20, "max_per_hour": 15,
   "allow": [], "allow_usernames": [],
-  "group_allow": [], "group_allow_usernames": [],
+  "group_reply_all": false, "group_allow": [], "group_allow_usernames": [],
   "group_reply_chance": 0.15, "group_cooldown_sec": 300, "group_ping_always_on": true,
   "study_chats": [ {"username": "durov", "last": 75}, {"chat_id": 1826187817, "last": 75} ],
   "learn_people": true, "max_people": 40, "style_samples": 60, "others_samples": 20,
