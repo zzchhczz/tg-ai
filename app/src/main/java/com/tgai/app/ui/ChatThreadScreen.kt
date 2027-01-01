@@ -185,8 +185,8 @@ fun ChatThreadScreen(
                     when {
                         loading && messages.isEmpty() -> Column(
                             modifier = Modifier.fillMaxSize(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             CircularProgressIndicator(color = c.accent)
                             Spacer(Modifier.height(10.dp))
@@ -481,8 +481,9 @@ private fun FixMessageDialog(
     onFeedbackSaved: () -> Unit,
 ) {
     val c = LocalGlassColors.current
+    val defaultFeedback = t("thread_ai_feedback_default", message.text.take(80))
     var newText by remember { mutableStateOf(message.text) }
-    var feedbackText by remember { mutableStateOf(t("thread_ai_feedback_default", message.text.take(80))) }
+    var feedbackText by remember { mutableStateOf(defaultFeedback) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val enter = remember { Animatable(0f) }

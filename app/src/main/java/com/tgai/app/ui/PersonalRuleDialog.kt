@@ -71,6 +71,9 @@ fun PersonalRuleDialog(
     var scope by remember { mutableStateOf(existing?.scope ?: "all") }
     var enabled by remember { mutableStateOf(existing?.enabled ?: true) }
     var error by remember { mutableStateOf<String?>(null) }
+    val missingChat = t("rule_missing_chat")
+    val missingName = t("rule_missing_name")
+    val missingInstruction = t("rule_missing_instruction")
 
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 380f)) }
@@ -238,9 +241,9 @@ fun PersonalRuleDialog(
                     text = t("rule_save"),
                     onClick = {
                         when {
-                            mode == "chat" && chatId == 0L -> error = t("rule_missing_chat")
-                            mode == "name" && name.trim().isEmpty() -> error = t("rule_missing_name")
-                            instruction.trim().isEmpty() -> error = t("rule_missing_instruction")
+                            mode == "chat" && chatId == 0L -> error = missingChat
+                            mode == "name" && name.trim().isEmpty() -> error = missingName
+                            instruction.trim().isEmpty() -> error = missingInstruction
                             else -> {
                                 val rule = PersonalRule(
                                     id = existing?.id ?: java.util.UUID.randomUUID().toString(),
