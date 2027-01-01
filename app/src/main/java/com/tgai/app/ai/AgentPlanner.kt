@@ -136,6 +136,19 @@ object AgentPlanner {
         return 30 + matched * 10 + (if (matched == qTokens.size) 15 else 0)
     }
 
+    /** Smart check: does [text] mention the person [name] (cases, typos, diminutives)? */
+    fun textMentions(name: String, text: String): Boolean {
+        val q = name.trim().removePrefix("@")
+        if (q.isEmpty()) return false
+        val lowerText = normalize(text)
+        if (lowerText.contains(normalize(q))) return true
+        val qTokens = tokens(q)
+        if (qTokens.isEmpty()) return false
+        val tTokens = tokens(text)
+        if (tTokens.isEmpty()) return false
+        return qTokens.any { qt -> tTokens.any { tt -> tokenMatch(qt, tt) } }
+    }
+
     fun matchContact(query: String, contacts: List<ChatRef>): ChatRef? {
         if (query.isBlank()) return null
         return contacts

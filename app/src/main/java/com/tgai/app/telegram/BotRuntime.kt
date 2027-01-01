@@ -591,8 +591,10 @@ object BotRuntime {
     }
 
     private suspend fun simulateTyping(chatId: Long, text: String, cfg: BotConfig) {
+        if (cfg.maxTypingSec <= 0) return
         val cps = cfg.typingMinCps + rng.nextFloat() * (cfg.typingMaxCps - cfg.typingMinCps)
         val duration = BotLogic.typingDurationMs(text.length, cps, cfg.maxTypingSec)
+        if (duration <= 0L) return
         val deadline = System.currentTimeMillis() + duration
         while (true) {
             runCatching { TelegramEngine.sendTyping(chatId) }
@@ -665,7 +667,7 @@ object BotRuntime {
         st.mutex.withLock {
             if (st.seeded) return
             st.seeded = true
-            val limit = (ai.historyLimit * 2).coerceIn(8, 40)
+            val limit = (ai.historyLimit * 2).coerceIn(8, 400)
             val messages = runCatching { TelegramEngine.getChatHistory(chatId, limit) }.getOrDefault(emptyList())
             if (messages.isEmpty()) return
             val loaded = ArrayList<ChatTurn>()

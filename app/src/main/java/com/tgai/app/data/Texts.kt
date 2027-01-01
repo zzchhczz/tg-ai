@@ -306,6 +306,7 @@ private fun buildRu(): Map<String, String> = mapOf(
     "chats_typing_max" to "Скорость печати, до (симв/с)",
     "chats_typing_desc" to "Сколько длится «печатает…»: длина ответа делённая на скорость, минимум 3 секунды.",
     "chats_max_typing" to "Максимум «печатает…»",
+    "chats_max_typing_desc" to "0 — без «печатает…»: бот отвечает мгновенно (если и задержка 0).",
     "chats_min_gap" to "Пауза между отправками",
     "chats_max_per_hour" to "Лимит ответов в час",
     "chats_limits_desc" to "0 в лимите — без ограничения (не советуем).",
@@ -807,6 +808,7 @@ private fun buildEn(): Map<String, String> = mapOf(
     "chats_typing_max" to "Typing speed, to (chars/s)",
     "chats_typing_desc" to "How long “typing…” stays on: reply length divided by speed, at least 3 seconds.",
     "chats_max_typing" to "Max “typing…” time",
+    "chats_max_typing_desc" to "0 — no “typing…” at all: the bot replies instantly (together with 0 delay).",
     "chats_min_gap" to "Gap between sends",
     "chats_max_per_hour" to "Replies per hour limit",
     "chats_limits_desc" to "0 in the limit — unlimited (not recommended).",
@@ -1163,7 +1165,7 @@ private fun guideRu(): List<GuidePage> = listOf(
         lines = listOf(
             "Все тайминги — вкладка «Чаты» → блок «Тайминги и лимиты».",
             "• Пауза перед ответом: случайная задержка от и до (по умолчанию 10–180 с). Не ставь 0–1 с — это выглядит как робот.",
-            "• Скорость печати: 2.5–5 символов в секунду, как печатает человек; «печатает…» горит всё это время (максимум 60 с).",
+            "• Скорость печати: 2.5–5 символов в секунду, как печатает человек; «печатает…» горит всё это время. Максимум «печатает…» можно выставить в 0 — тогда бот отвечает мгновенно.",
             "• Пауза между отправками: минимум 20 с между любыми ответами.",
             "• Лимит в час: не больше 15 ответов в час (0 = без лимита, не советуем).",
             "• Команды из любого чата со своего аккаунта: /stop — бот замолкает в этом чате, /start или /unmute — снова отвечает. В журнале будет «заглушил чат».",
@@ -1327,7 +1329,7 @@ private fun guideEn(): List<GuidePage> = listOf(
         lines = listOf(
             "All timings live on the Chats tab → “Timing and limits” block.",
             "• Reply delay: random pause from and to (10–180 s by default). Do not set 0–1 s — it looks like a robot.",
-            "• Typing speed: 2.5–5 characters per second, like a human; “typing…” stays on for that time (60 s max).",
+            "• Typing speed: 2.5–5 characters per second, like a human; “typing…” stays on for that time. Set max “typing…” to 0 to reply instantly.",
             "• Gap between sends: at least 20 s between any replies.",
             "• Replies per hour limit: no more than 15 per hour (0 = unlimited, not recommended).",
             "• Commands from your own account in any chat: /stop — mute the bot here, /start or /unmute — reply again. The journal shows “chat muted”.",

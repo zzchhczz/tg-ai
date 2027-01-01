@@ -502,8 +502,9 @@ fun ChatsScreen(
                 )
                 SettingIntSlider(
                     title = t("chats_max_typing"),
+                    desc = t("chats_max_typing_desc"),
                     value = bot.maxTypingSec,
-                    range = 3..1000,
+                    range = 0..1000,
                     step = 5,
                     suffix = " " + t("unit_sec"),
                     onChange = { vm.updateBot(bot.copy(maxTypingSec = it)) },

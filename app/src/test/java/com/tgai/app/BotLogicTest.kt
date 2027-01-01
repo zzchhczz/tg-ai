@@ -63,12 +63,12 @@ class BotLogicTest {
 
     @Test
     fun typingDurationIsClamped() {
-        // 5 chars at 5 cps = 1s -> at least 3 seconds
-        assertEquals(3000L, BotLogic.typingDurationMs(5, 5f, 60))
+        // 5 chars at 5 cps = 1s -> at least 1 second
+        assertEquals(1000L, BotLogic.typingDurationMs(5, 5f, 60))
         // 1000 chars at 2.5 cps = 400s -> capped to maxTyping
         assertEquals(60_000L, BotLogic.typingDurationMs(1000, 2.5f, 60))
-        // maxTypingSec <= 0 means no cap
-        assertEquals(400_000L, BotLogic.typingDurationMs(1000, 2.5f, 0))
+        // maxTypingSec <= 0 means instant reply, no typing time
+        assertEquals(0L, BotLogic.typingDurationMs(1000, 2.5f, 0))
     }
 
     @Test
@@ -169,8 +169,8 @@ class BotLogicTest {
         assertFalse(inPrivateChat.any { it.id == "2" }) // group-only scope
         assertFalse(inPrivateChat.any { it.id == "3" }) // disabled
 
-        val inGroup = BotLogic.applicableRules(rules, -500, true, "Друзья", "Аня Иванова", "как дела")
-        assertTrue(inGroup.any { it.id == "2" }) // by name in group
+        val inGroup = BotLogic.applicableRules(rules, -500, true, "Друзья", "Аню", "как дела")
+        assertTrue(inGroup.any { it.id == "2" }) // by name in group (declension)
         assertFalse(inGroup.any { it.id == "1" }) // other chat
 
         val noMatch = BotLogic.applicableRules(rules, -500, true, "Друзья", "Борис", "привет")

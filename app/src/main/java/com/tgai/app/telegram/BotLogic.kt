@@ -1,5 +1,6 @@
 package com.tgai.app.telegram
 
+import com.tgai.app.ai.AgentPlanner
 import com.tgai.app.data.AiConfig
 import com.tgai.app.data.BotConfig
 import com.tgai.app.data.FeedbackNote
@@ -59,10 +60,10 @@ object BotLogic {
     }
 
     fun typingDurationMs(chars: Int, cps: Float, maxTypingSec: Int): Long {
+        if (maxTypingSec <= 0) return 0L
         val safeCps = cps.coerceAtLeast(0.3f)
-        var dur = (chars / safeCps * 1000f).toLong().coerceAtLeast(3000L)
-        if (maxTypingSec > 0) dur = min(dur, maxTypingSec * 1000L)
-        return max(1000L, dur)
+        val dur = (chars / safeCps * 1000f).toLong().coerceAtLeast(1000L)
+        return min(dur, maxTypingSec * 1000L).coerceAtLeast(0L)
     }
 
     fun trimHistory(history: List<ChatTurn>, keep: Int): List<ChatTurn> {
@@ -130,13 +131,12 @@ object BotLogic {
     ): List<PersonalRule> {
         if (rules.isEmpty()) return emptyList()
         val scope = if (isGroup) "group" else "private"
-        val haystack = listOf(chatTitle, senderName, messageText).joinToString(" ").lowercase()
+        val haystack = listOf(chatTitle, senderName, messageText).joinToString(" ")
         return rules.filter { rule ->
             if (!rule.enabled || rule.instruction.isBlank()) return@filter false
             if (rule.scope != "all" && rule.scope != scope) return@filter false
             if (rule.isNameMode) {
-                val name = rule.name.trim().removePrefix("@").lowercase()
-                name.isNotEmpty() && haystack.contains(name)
+                AgentPlanner.textMentions(rule.name, haystack)
             } else {
                 rule.chatId == chatId
             }

@@ -312,7 +312,7 @@ data class BotConfig(
         delayMaxSec = delayMaxSec.coerceIn(0, 1000),
         typingMinCps = typingMinCps.coerceIn(0.5f, 60f),
         typingMaxCps = typingMaxCps.coerceIn(0.5f, 60f),
-        maxTypingSec = maxTypingSec.coerceIn(3, 1000),
+        maxTypingSec = maxTypingSec.coerceIn(0, 1000),
         minGapSec = minGapSec.coerceIn(0, 1000),
         maxPerHour = maxPerHour.coerceIn(0, 1000),
         maxReplyChars = maxReplyChars.coerceIn(50, 8000),
