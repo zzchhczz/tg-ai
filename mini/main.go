@@ -94,10 +94,11 @@ type Config struct {
 	GroupPingAlwaysOn   bool     `json:"group_ping_always_on"`  // отвечать всегда, если ответили на моё сообщение или упомянули @ник
 
 	// Чаты, которые изучить при старте (стиль + люди). Можно писать id или @username.
-	StudyChats   []studyChat `json:"study_chats"`
-	LearnPeople  bool        `json:"learn_people"`
-	MaxPeople    int         `json:"max_people"`
-	StyleSamples int         `json:"style_samples"`
+	StudyChats    []studyChat `json:"study_chats"`
+	LearnPeople   bool        `json:"learn_people"`
+	MaxPeople     int         `json:"max_people"`
+	StyleSamples  int         `json:"style_samples"`  // сколько моих реплик брать как стиль
+	OthersSamples int         `json:"others_samples"` // сколько чужих реплик брать в контекст (0 = не брать)
 
 	// Промпты; пусто = встроенный
 	SystemPrompt string `json:"system_prompt"`
@@ -140,6 +141,7 @@ func defaultConfig() Config {
 		LearnPeople:       true,
 		MaxPeople:         40,
 		StyleSamples:      60,
+		OthersSamples:     20,
 		SessionDir:        "session",
 	}
 }
@@ -225,6 +227,9 @@ func (c *Config) normalize() {
 	if c.StyleSamples < 0 {
 		c.StyleSamples = 0
 	}
+	if c.OthersSamples < 0 {
+		c.OthersSamples = 0
+	}
 	if c.SessionDir == "" {
 		c.SessionDir = d.SessionDir
 	}
@@ -294,6 +299,7 @@ type chatSettings struct {
 	LearnPeople       bool
 	MaxPeople         int
 	StyleSamples      int
+	OthersSamples     int
 }
 
 func secs(f float64) time.Duration {
@@ -319,6 +325,7 @@ func applyConfig(c Config) {
 		LearnPeople:       c.LearnPeople,
 		MaxPeople:         c.MaxPeople,
 		StyleSamples:      c.StyleSamples,
+		OthersSamples:     c.OthersSamples,
 	}
 	delayMin = secs(c.DelayMinSec)
 	delayMax = secs(c.DelayMaxSec)
@@ -580,6 +587,7 @@ func runSetup(path string) error {
 		header("Изучение чатов (стиль и люди)")
 		fmt.Println("  @username или id, можно с «:сколько»: «@durov:75, 1826187817:75»")
 		fmt.Println("  по умолчанию 75 последних сообщений; пусто = не изучать")
+		fmt.Println("  группы тоже можно (@ник или id): мои реплики помечаются «→ Кому:»")
 		c.StudyChats = parseStudy(askStr("Чаты", joinStudy(c.StudyChats)))
 	}
 	editPrompts := func() {
@@ -643,12 +651,13 @@ func runSetup(path string) error {
 			fmt.Println("║" + padRunes(" "+r[0]+"  "+r[1], 62) + "║")
 		}
 		fmt.Println("╠" + rule + "╣")
-		fmt.Println("║" + padRunes(" s  сохранить и выйти       e  открыть config.json в редакторе", 62) + "║")
-		fmt.Println("║" + padRunes(" q  выйти без сохранения    (Enter = текущее значение)", 62) + "║")
+		fmt.Println("║" + padRunes(" s  сохранить и выйти      r  сохранить и запустить бота", 62) + "║")
+		fmt.Println("║" + padRunes(" e  открыть config.json     q  выйти без сохранения", 62) + "║")
 		fmt.Println("╚" + rule + "╝")
 		fmt.Print("Выбор: ")
 
-		switch strings.ToLower(readLine()) {
+		choice := strings.ToLower(readLine())
+		switch choice {
 		case "1":
 			editTelegram()
 			pause()
@@ -691,7 +700,7 @@ func runSetup(path string) error {
 					pause()
 				}
 			}
-		case "s":
+		case "s", "r":
 			c.normalize()
 			b, err := json.MarshalIndent(c, "", "  ")
 			if err != nil {
@@ -701,7 +710,19 @@ func runSetup(path string) error {
 				return err
 			}
 			clearScreen()
-			fmt.Printf("Сохранено: %s\nЗапуск: ./tg-ai-mini   (перезапусти, если уже работает)\n", path)
+			fmt.Printf("Сохранено: %s\n", path)
+			if choice == "s" {
+				fmt.Println("Запуск: ./tg-ai-mini   (перезапусти, если уже работает)")
+				return nil
+			}
+			// r — сразу запустить бота с новым конфигом, без выхода в шелл
+			fmt.Println("Запускаю бота…  (Ctrl+C — остановить)")
+			applyConfig(c)
+			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer cancel()
+			if err := run(ctx, uiLog{}); err != nil && !errors.Is(err, context.Canceled) {
+				return err
+			}
 			return nil
 		case "q":
 			fmt.Println("Выход без сохранения.")
@@ -979,7 +1000,8 @@ type app struct {
 	chats    map[int64]*chatState
 	people   map[int64]string // id → "Имя (id 123, @ник)"
 	titles   map[int64]string // chatID → название группы/ника
-	style    []string         // мои сообщения из studyChats
+	style    []string         // мои сообщения из studyChats (с «→ Кому:»)
+	others   []string         // чужие реплики из studyChats (кто как со мной говорит)
 	ctxBlock string           // готовый блок контекста для промпта
 
 	sendMu   sync.Mutex
@@ -1181,21 +1203,52 @@ func (a *app) study(ctx context.Context) {
 		}
 		a.rememberUserClasses(users)
 
-		mine, others := 0, 0
+		// Собираем текстовые сообщения и сортируем по времени (getHistory
+		// отдаёт новые первыми) — чтобы понимать, кто кому и что писал.
+		byTime := make([]*tg.Message, 0, len(msgs))
 		for _, mc := range msgs {
-			m, ok := mc.(*tg.Message)
-			if !ok {
-				continue
+			if m, ok := mc.(*tg.Message); ok && strings.TrimSpace(m.Message) != "" {
+				byTime = append(byTime, m)
 			}
+		}
+		sort.Slice(byTime, func(i, j int) bool { return byTime[i].ID < byTime[j].ID })
+		byID := make(map[int]*tg.Message, len(byTime))
+		for _, m := range byTime {
+			byID[m.ID] = m
+		}
+
+		mine, others := 0, 0
+		prevSender := int64(0) // кто писал до меня — чтобы понять, к кому я обращаюсь
+		for _, m := range byTime {
 			text := strings.TrimSpace(m.Message)
-			if text == "" {
-				continue // медиа без подписи не даёт стиля
-			}
 			if m.Out {
 				mine++
-				a.addStyleSample(text) // мои сообщения → примеры стиля
+				// Кому адресовано: если это ответ — автору того сообщения,
+				// иначе — тому, кто писал в чате до меня.
+				to := int64(0)
+				if hdr, ok := m.ReplyTo.(*tg.MessageReplyHeader); ok && hdr.ReplyToMsgID != 0 {
+					if src := byID[hdr.ReplyToMsgID]; src != nil {
+						if p, ok := src.FromID.(*tg.PeerUser); ok {
+							to = p.UserID
+						}
+					}
+				}
+				if to == 0 {
+					to = prevSender
+				}
+				sample := text
+				if to != 0 {
+					sample = "→ " + a.who(to) + ": " + text
+				}
+				a.addStyleSample(sample)
 			} else {
 				others++
+				if p, ok := m.FromID.(*tg.PeerUser); ok {
+					prevSender = p.UserID
+				}
+				if settings.OthersSamples > 0 {
+					a.addOthersSample(a.who(prevSender) + ": " + text)
+				}
 			}
 		}
 		a.lg.Info("study: чат изучен",
@@ -1217,6 +1270,15 @@ func (a *app) addStyleSample(text string) {
 	}
 }
 
+func (a *app) addOthersSample(text string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.others = append(a.others, text)
+	if n := settings.OthersSamples; n > 0 && len(a.others) > n {
+		a.others = a.others[len(a.others)-n:]
+	}
+}
+
 // buildContextBlock собирает блок для промпта: примеры моей речи + люди.
 func (a *app) buildContextBlock() string {
 	a.mu.Lock()
@@ -1224,8 +1286,21 @@ func (a *app) buildContextBlock() string {
 
 	var b strings.Builder
 	if len(a.style) > 0 {
-		b.WriteString("[Как я пишу — мои реальные сообщения, подражай этому стилю:]\n")
+		b.WriteString("[Как я пишу — мои реальные сообщения (в группах «→ Кому:» — к кому я обращаюсь). Подражай стилю:]\n")
 		for _, s := range a.style {
+			s = strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")
+			if s == "" {
+				continue
+			}
+			if r := []rune(s); len(r) > 200 {
+				s = string(r[:200]) + "…"
+			}
+			b.WriteString("- «" + s + "»\n")
+		}
+	}
+	if len(a.others) > 0 {
+		b.WriteString("\n[Что мне пишут другие — чтобы понимать, кто как со мной общается:]\n")
+		for _, s := range a.others {
 			s = strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")
 			if s == "" {
 				continue
@@ -1895,38 +1970,81 @@ func (a *app) peer(ctx context.Context, chatID int64) (tg.InputPeerClass, bool) 
 	return p, ok
 }
 
+// scanDialogs подтягивает access hash'и из списка диалогов (несколько
+// страниц по 100) — чтобы находить и старые группы, и людей не из топа.
 func (a *app) scanDialogs(ctx context.Context) {
-	res, err := a.api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
-		OffsetPeer: &tg.InputPeerEmpty{},
-		Limit:      100,
-	})
-	if err != nil {
-		a.lg.Warn("getDialogs", zap.Error(err))
-		return
-	}
-	var users []tg.UserClass
-	var chats []tg.ChatClass
-	switch d := res.(type) {
-	case *tg.MessagesDialogs:
-		users, chats = d.Users, d.Chats
-	case *tg.MessagesDialogsSlice:
-		users, chats = d.Users, d.Chats
-	}
-	a.rememberUserClasses(users)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, cc := range chats {
-		switch c := cc.(type) {
-		case *tg.Chat:
-			a.peers[-c.ID] = &tg.InputPeerChat{ChatID: c.ID}
-			a.titles[-c.ID] = c.Title
-		case *tg.Channel:
-			if c.AccessHash != 0 {
-				cid := -(int64(1_000_000_000_000) + c.ID)
-				a.peers[cid] = &tg.InputPeerChannel{ChannelID: c.ID, AccessHash: c.AccessHash}
-				a.titles[cid] = c.Title
+	var (
+		offsetDate int
+		offsetID   int
+		offsetPeer tg.InputPeerClass = &tg.InputPeerEmpty{}
+	)
+	for page := 0; page < 10; page++ {
+		res, err := a.api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
+			OffsetDate: offsetDate,
+			OffsetID:   offsetID,
+			OffsetPeer: offsetPeer,
+			Limit:      100,
+		})
+		if err != nil {
+			a.lg.Warn("getDialogs", zap.Error(err))
+			return
+		}
+		var (
+			users   []tg.UserClass
+			chats   []tg.ChatClass
+			dialogs []tg.DialogClass
+			more    bool
+		)
+		switch d := res.(type) {
+		case *tg.MessagesDialogs:
+			users, chats, dialogs = d.Users, d.Chats, d.Dialogs
+			more = false
+		case *tg.MessagesDialogsSlice:
+			users, chats, dialogs = d.Users, d.Chats, d.Dialogs
+			more = true
+		default:
+			return
+		}
+		a.rememberUserClasses(users)
+		a.mu.Lock()
+		for _, cc := range chats {
+			switch c := cc.(type) {
+			case *tg.Chat:
+				a.peers[-c.ID] = &tg.InputPeerChat{ChatID: c.ID}
+				a.titles[-c.ID] = c.Title
+			case *tg.Channel:
+				if c.AccessHash != 0 {
+					cid := -(int64(1_000_000_000_000) + c.ID)
+					a.peers[cid] = &tg.InputPeerChannel{ChannelID: c.ID, AccessHash: c.AccessHash}
+					a.titles[cid] = c.Title
+				}
 			}
 		}
+		a.mu.Unlock()
+
+		if !more || len(dialogs) == 0 {
+			return
+		}
+		// следующая страница — от последнего диалога
+		dl, ok := dialogs[len(dialogs)-1].(*tg.Dialog)
+		if !ok {
+			return
+		}
+		top, ok := dl.TopMessage.(*tg.Message)
+		if !ok {
+			return
+		}
+		peerID, ok := peerToChatID(dl.Peer)
+		if !ok {
+			return
+		}
+		a.mu.Lock()
+		p, ok := a.peers[peerID]
+		a.mu.Unlock()
+		if !ok {
+			return
+		}
+		offsetPeer, offsetID, offsetDate = p, top.ID, top.Date
 	}
 }
 
