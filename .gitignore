@@ -1,0 +1,13 @@
+# сессия Telegram и логи — никогда не коммитить
+session/
+*.session.json
+*.log
+*.log.old
+*.pid
+
+# собранные бинарники
+full/tg-ai
+mini/tg-ai-mini
+tg-ai
+tg-ai-mini
+dist/

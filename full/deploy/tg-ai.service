@@ -1,0 +1,19 @@
+[Unit]
+Description=tg-ai — Telegram AI responder
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/tg-ai
+ExecStart=/opt/tg-ai/tg-ai
+Restart=on-failure
+RestartSec=15
+# SIGTERM от systemd приложение обрабатывает и выходит аккуратно.
+KillSignal=SIGTERM
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

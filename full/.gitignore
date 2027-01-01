@@ -1,0 +1,17 @@
+# секреты и сессия Telegram — никогда не коммитить
+.env
+session/
+*.session
+*.session.json
+*.bolt.db
+*.db
+
+# рантайм
+tg-ai.log
+tg-ai.log.old
+tg-ai.pid
+
+# сборка
+tg-ai
+tg-ai.exe
+dist/
