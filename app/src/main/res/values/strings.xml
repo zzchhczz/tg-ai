@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TG AI</string>
+    <string name="bot_channel_name">TG AI assistant</string>
+    <string name="bot_channel_desc">Shows when the Telegram auto-reply bot is running in the background.</string>
+</resources>

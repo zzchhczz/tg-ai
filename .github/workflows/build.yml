@@ -1,0 +1,203 @@
+name: Build & Release APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tg-ai-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Unit tests + debug & release APK
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android 16 (API 36) platform and build tools
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found in $ANDROID_HOME" >&2
+            ls -la "$ANDROID_HOME" || true
+            exit 1
+          fi
+          echo "Using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare release signing key (GitHub Secrets)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/tgai-release.jks"
+            echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/tgai-release.jks" >> "$GITHUB_ENV"
+            echo "Release signing key restored from repository secrets."
+          else
+            echo "No KEYSTORE_BASE64 secret: release APK will use the runner debug key."
+          fi
+
+      - name: Run unit tests and build APKs
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --stacktrace --no-daemon
+
+      - name: Collect APKs and checksums
+        if: success()
+        run: |
+          mkdir -p dist
+          VERSION_NAME="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
+          echo "APP_VERSION=${VERSION_NAME}" >> "$GITHUB_ENV"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/TgAI-${VERSION_NAME}-debug.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/TgAI-${VERSION_NAME}.apk"
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          {
+            echo "## TG AI — APK ready"
+            echo ""
+            echo "| File | Size |"
+            echo "| --- | ---: |"
+            ls -lh dist/*.apk | awk '{print "| `" $9 "` | " $5 " |"}'
+            echo ""
+            echo "Install: download the APK from this run or from the GitHub Release, allow installation from unknown sources and open it."
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -lh dist
+
+      - name: Upload APK artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TgAI-apk
+          path: dist/*
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload unit test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TgAI-test-reports
+          path: app/build/reports/tests/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: TgAI-apk
+          path: dist
+
+      - name: Create release with APK assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RELEASE_APK="$(find dist -maxdepth 1 -name 'TgAI-*.apk' ! -name '*-debug.apk' | head -1)"
+          DEBUG_APK="$(find dist -maxdepth 1 -name 'TgAI-*-debug.apk' | head -1)"
+          if [ -z "$RELEASE_APK" ] || [ -z "$DEBUG_APK" ]; then
+            echo "Missing APK assets in dist" >&2
+            ls -la dist >&2
+            exit 1
+          fi
+          VERSION="${GITHUB_REF_NAME#v}"
+          gh release create "${GITHUB_REF_NAME}" \
+            "$RELEASE_APK" \
+            "$DEBUG_APK" \
+            dist/SHA256SUMS.txt \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "TG AI ${GITHUB_REF_NAME}" \
+            --notes-file - <<EOF
+          **English** · [Русский](#русский)
+
+          <img src="https://raw.githubusercontent.com/zzchhczz/tg-ai/main/assets/hero-en.svg" width="100%" alt="TG AI — Telegram auto-responder with AI, no terminal">
+
+          <a id="english"></a>
+          ## English
+
+          TG AI turns the old Go tg-ai userbot into a phone app: an AI auto-responder for your own Telegram account with a simple interface — no server, no terminal, no config files.
+
+          ### What's new in ${VERSION}
+          - First Android release in **Kotlin + Jetpack Compose**.
+          - **Welcome guide** inside the app: what it is, why, how to sign in, which AI model to pick and what every setting does.
+          - **Telegram login in the app**: phone + code, 2FA password or QR — powered by the official TDLib.
+          - **Three AI providers**: OpenRouter, any OpenAI-compatible API (OpenAI, DeepSeek, Groq, Together, Mistral, Ollama/LM Studio) and Google Gemini, with an in-app model picker.
+          - **Chat picker**: choose private chats and groups from your real Telegram chat list — no chat IDs to copy.
+          - **Learn my style**: reads chosen chats and imitates your message style; understands photos and reads links.
+          - **Human timing**: random reply delay, slow “typing…”, hourly limits, min gap, stop words, `/stop` and `/start`.
+          - **Three themes**: Minimal, Liquid Glass, Frosted Glass — palettes, custom accent HEX, glass depth, own background, fonts and text scale.
+          - **In-app journal** with skip reasons, token usage and cost.
+          - Russian and English, no ads, no analytics, GPL-3.0.
+
+          ### Install
+          1. Download **\`TgAI-${VERSION}.apk\`** below (the file without “-debug”).
+          2. Allow installing unknown apps for your file manager or browser.
+          3. Open the APK and follow the welcome guide: Telegram login → AI key → chats → Start.
+
+          Note: the app was built and unit-tested in CI; check everything on your own phone before relying on it. Automating a personal Telegram account is a grey area of Telegram rules — keep the default delays and limits.
+
+          SHA-256 checksums are attached in SHA256SUMS.txt.
+
+          <img src="https://raw.githubusercontent.com/zzchhczz/tg-ai/main/assets/divider.svg" width="100%" alt="">
+
+          **Русский** · [English](#english)
+
+          <img src="https://raw.githubusercontent.com/zzchhczz/tg-ai/main/assets/hero-ru.svg" width="100%" alt="TG AI — автоответчик Telegram с ИИ, без терминала">
+
+          <a id="русский"></a>
+          ## Русский
+
+          TG AI превращает старый Go-юзербот tg-ai в приложение для телефона: ИИ-автоответчик для твоего аккаунта Telegram с простым интерфейсом — без сервера, терминала и правки конфигов.
+
+          ### Что нового в ${VERSION}
+          - Первый Android-релиз на **Kotlin + Jetpack Compose**.
+          - **Приветственный гайд** прямо в приложении: что это, зачем, как войти, какую модель выбрать и что делает каждая настройка.
+          - **Вход в Telegram в приложении**: номер + код, пароль 2FA или QR — на официальной библиотеке TDLib.
+          - **Три ИИ-провайдера**: OpenRouter, любой OpenAI-совместимый API (OpenAI, DeepSeek, Groq, Together, Mistral, Ollama/LM Studio) и Google Gemini, выбор модели прямо в приложении.
+          - **Выбор чатов**: личные чаты и группы из твоего настоящего списка Telegram — не нужно копировать id.
+          - **Изучение стиля**: читает выбранные чаты и подражает твоей речи; понимает фото и читает ссылки.
+          - **Человеческие тайминги**: случайная пауза, медленное «печатает…», лимит в час, пауза между отправками, стоп-слова, `/stop` и `/start`.
+          - **Три темы**: Minimal, Liquid Glass, Frosted Glass — палитры, свой цвет акцента (HEX), глубина стекла, свой фон, шрифты и масштаб текста.
+          - **Журнал в приложении** с причинами пропусков, токенами и стоимостью.
+          - Русский и English, без рекламы и аналитики, GPL-3.0.
+
+          ### Установка
+          1. Скачай **\`TgAI-${VERSION}.apk\`** ниже (файл без «-debug»).
+          2. Разреши установку из неизвестных источников для файлового менеджера или браузера.
+          3. Открой APK и пройди приветственный гайд: вход в Telegram → ключ ИИ → чаты → «Запустить».
+
+          Важно: приложение собрано и покрыто юнит-тестами в CI — проверь всё на своём телефоне, прежде чем на него полагаться. Автоматизация личного аккаунта Telegram — серая зона правил Telegram: не задирай лимиты и оставь задержки по умолчанию.
+
+          Контрольные суммы SHA-256 — в SHA256SUMS.txt.
+          EOF
