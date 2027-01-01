@@ -75,10 +75,16 @@ type Config struct {
 	MinGapSec    float64 `json:"min_gap_sec"` // пауза между любыми отправками
 	MaxPerHour   int     `json:"max_per_hour"`
 
-	// Кому отвечать (id из лога: incoming {"chat": ...}); пусто = всем
+	// Кому отвечать в личке (id из лога: incoming {"chat": ...}); пусто = всем
 	Allow []int64 `json:"allow"`
 
-	// Чаты, которые изучить при старте (стиль + люди)
+	// Группы (любые: обычные, супергруппы). Пусто = отвечать во всех группах.
+	GroupAllow        []int64 `json:"group_allow"`          // id групп: -123456789 или -1001234567890
+	GroupReplyChance  float64 `json:"group_reply_chance"`   // шанс ответить на обычное сообщение, 0..1 (0 = только пинги)
+	GroupCooldownSec  float64 `json:"group_cooldown_sec"`   // не чаще, чем раз в N сек, на обычные сообщения
+	GroupPingAlwaysOn bool    `json:"group_ping_always_on"` // отвечать всегда, если ответили на моё сообщение или упомянули @ник
+
+	// Чаты, которые изучить при старте (стиль + люди). Можно писать id или @username.
 	StudyChats   []studyChat `json:"study_chats"`
 	LearnPeople  bool        `json:"learn_people"`
 	MaxPeople    int         `json:"max_people"`
@@ -91,31 +97,38 @@ type Config struct {
 	SessionDir string `json:"session_dir"`
 }
 
+// defaultStudyLast — сколько последних сообщений чата читать по умолчанию.
+const defaultStudyLast = 75
+
 type studyChat struct {
-	ChatID int64 `json:"chat_id"`
-	Last   int   `json:"last"` // сколько последних сообщений прочитать
+	ChatID   int64  `json:"chat_id,omitempty"`
+	Username string `json:"username,omitempty"` // @username чата/человека вместо id
+	Last     int    `json:"last"`               // сколько последних сообщений прочитать
 }
 
 func defaultConfig() Config {
 	return Config{
-		Model:          "deepseek/deepseek-v4.1-flash",
-		Temperature:    0.85,
-		MaxTokens:      250,
-		HistoryLimit:   10,
-		SupportsImages: true,
-		MaxImageBytes:  5 << 20,
-		Reasoning:      "off",
-		DelayMinSec:    10,
-		DelayMaxSec:    180,
-		TypingMinCPS:   2.5,
-		TypingMaxCPS:   5,
-		MaxTypingSec:   60,
-		MinGapSec:      20,
-		MaxPerHour:     15,
-		LearnPeople:    true,
-		MaxPeople:      40,
-		StyleSamples:   60,
-		SessionDir:     "session",
+		Model:             "deepseek/deepseek-v4.1-flash",
+		Temperature:       0.85,
+		MaxTokens:         250,
+		HistoryLimit:      10,
+		SupportsImages:    true,
+		MaxImageBytes:     5 << 20,
+		Reasoning:         "off",
+		DelayMinSec:       10,
+		DelayMaxSec:       180,
+		TypingMinCPS:      2.5,
+		TypingMaxCPS:      5,
+		MaxTypingSec:      60,
+		MinGapSec:         20,
+		MaxPerHour:        15,
+		GroupReplyChance:  0.15,
+		GroupCooldownSec:  300,
+		GroupPingAlwaysOn: true,
+		LearnPeople:       true,
+		MaxPeople:         40,
+		StyleSamples:      60,
+		SessionDir:        "session",
 	}
 }
 
@@ -164,6 +177,22 @@ func (c *Config) normalize() {
 	if c.MaxPerHour <= 0 {
 		c.MaxPerHour = d.MaxPerHour
 	}
+	if c.GroupReplyChance < 0 {
+		c.GroupReplyChance = 0
+	}
+	if c.GroupReplyChance > 1 {
+		c.GroupReplyChance = 1
+	}
+	if c.GroupCooldownSec < 0 {
+		c.GroupCooldownSec = 0
+	}
+	// study_chats: пустой last → 75 (и чужие, и мои сообщения в пределах этих 75)
+	for i := range c.StudyChats {
+		if c.StudyChats[i].Last <= 0 {
+			c.StudyChats[i].Last = defaultStudyLast
+		}
+		c.StudyChats[i].Username = strings.TrimPrefix(strings.TrimSpace(c.StudyChats[i].Username), "@")
+	}
 	if c.MaxPeople < 0 {
 		c.MaxPeople = 0
 	}
@@ -199,10 +228,15 @@ func loadConfig(path string) (Config, error) {
 var (
 	cfg          Config
 	settings     chatSettings
-	allow        = map[int64]bool{}
+	allow        = map[int64]bool{} // личка
+	groupAllow   = map[int64]bool{} // группы (пусто = все)
 	studyChats   []studyChat
 	systemPrompt = ""
 	extraPrompt  = ""
+
+	groupReplyChance  = 0.15
+	groupCooldown     = 5 * time.Minute
+	groupPingAlwaysOn = true
 
 	delayMin     = 10 * time.Second
 	delayMax     = 3 * time.Minute
@@ -267,6 +301,13 @@ func applyConfig(c Config) {
 	for _, id := range c.Allow {
 		allow[id] = true
 	}
+	groupAllow = make(map[int64]bool, len(c.GroupAllow))
+	for _, id := range c.GroupAllow {
+		groupAllow[id] = true
+	}
+	groupReplyChance = c.GroupReplyChance
+	groupCooldown = secs(c.GroupCooldownSec)
+	groupPingAlwaysOn = c.GroupPingAlwaysOn
 	studyChats = c.StudyChats
 	systemPrompt = c.SystemPrompt
 	extraPrompt = c.ExtraPrompt
@@ -367,13 +408,22 @@ func runSetup(path string) error {
 	c.MaxPerHour = askInt("Максимум ответов в час", c.MaxPerHour)
 
 	fmt.Println()
-	fmt.Println("--- Кому отвечать ---")
-	fmt.Println("  (id из лога: incoming {\"chat\": 123456789}; пусто = отвечать всем)")
-	c.Allow = parseIDs(askStr("ID чатов через запятую", joinIDs(c.Allow)))
+	fmt.Println("--- Кому отвечать в личке ---")
+	fmt.Println("  (id людей через запятую; пусто = отвечать всем)")
+	c.Allow = parseIDs(askStr("ID людей через запятую", joinIDs(c.Allow)))
+
+	fmt.Println()
+	fmt.Println("--- Группы ---")
+	fmt.Println("  (id групп: -123456789 или -1001234567890; пусто = отвечать во ВСЕХ группах)")
+	c.GroupAllow = parseIDs(askStr("ID групп через запятую", joinIDs(c.GroupAllow)))
+	c.GroupReplyChance = askFloat("Шанс ответить на обычное сообщение в группе, 0..1 (0 = только пинги)", c.GroupReplyChance)
+	c.GroupCooldownSec = askFloat("Пауза между такими ответами в группе, сек", c.GroupCooldownSec)
+	c.GroupPingAlwaysOn = askBool("Отвечать ВСЕГДА, если ответили на моё сообщение или упомянули @ник?", c.GroupPingAlwaysOn)
 
 	fmt.Println()
 	fmt.Println("--- Изучение чатов (стиль и люди) ---")
-	fmt.Println("  (формат «id:сколько», через запятую; пусто = не изучать)")
+	fmt.Println("  (формат «@username» или «id», можно с «:сколько»: «@durov:75, 123456789:75»;")
+	fmt.Println("   по умолчанию берётся 75 последних сообщений; пусто = не изучать)")
 	c.StudyChats = parseStudy(askStr("Чаты для изучения", joinStudy(c.StudyChats)))
 
 	fmt.Println()
@@ -403,11 +453,13 @@ func runSetup(path string) error {
 	return nil
 }
 
+// parseIDs: в списке можно писать числовые id и @username; @username
+// «разрешаются» в id при запуске (см. resolveUsernames).
 func parseIDs(s string) []int64 {
 	var out []int64
 	for _, p := range strings.Split(s, ",") {
 		p = strings.TrimSpace(p)
-		if p == "" {
+		if p == "" || strings.HasPrefix(p, "@") {
 			continue
 		}
 		if id, err := strconv.ParseInt(p, 10, 64); err == nil {
@@ -425,6 +477,7 @@ func joinIDs(ids []int64) string {
 	return strings.Join(parts, ", ")
 }
 
+// parseStudy: «@name:75, 123456789:75, -100…» → studyChat. Без «:N» → 75.
 func parseStudy(s string) []studyChat {
 	var out []studyChat
 	for _, p := range strings.Split(s, ",") {
@@ -432,18 +485,24 @@ func parseStudy(s string) []studyChat {
 		if p == "" {
 			continue
 		}
-		idStr, lastStr, _ := strings.Cut(p, ":")
-		id, err := strconv.ParseInt(strings.TrimSpace(idStr), 10, 64)
-		if err != nil {
-			continue
-		}
-		last := 200
+		head, lastStr, _ := strings.Cut(p, ":")
+		head = strings.TrimSpace(head)
+		last := defaultStudyLast
 		if strings.TrimSpace(lastStr) != "" {
 			if n, err := strconv.Atoi(strings.TrimSpace(lastStr)); err == nil && n > 0 {
 				last = n
 			}
 		}
-		out = append(out, studyChat{ChatID: id, Last: last})
+		if strings.HasPrefix(head, "@") {
+			name := strings.TrimPrefix(head, "@")
+			if name != "" {
+				out = append(out, studyChat{Username: name, Last: last})
+			}
+			continue
+		}
+		if id, err := strconv.ParseInt(head, 10, 64); err == nil {
+			out = append(out, studyChat{ChatID: id, Last: last})
+		}
 	}
 	return out
 }
@@ -451,7 +510,11 @@ func parseStudy(s string) []studyChat {
 func joinStudy(list []studyChat) string {
 	parts := make([]string, 0, len(list))
 	for _, sc := range list {
-		parts = append(parts, fmt.Sprintf("%d:%d", sc.ChatID, sc.Last))
+		if sc.Username != "" {
+			parts = append(parts, fmt.Sprintf("@%s:%d", sc.Username, sc.Last))
+		} else {
+			parts = append(parts, fmt.Sprintf("%d:%d", sc.ChatID, sc.Last))
+		}
 	}
 	return strings.Join(parts, ", ")
 }
@@ -480,20 +543,24 @@ type histMsg struct {
 }
 
 type chatState struct {
-	cancel  context.CancelFunc
-	history []histMsg
+	cancel   context.CancelFunc
+	history  []histMsg
+	ownIDs   map[int]bool // id моих сообщений в этом чате (для пингов)
+	lastAuto time.Time    // когда последний раз отвечали в группе на «обычное»
 }
 
 type app struct {
-	lg    *zap.Logger
-	api   *tg.Client
-	dl    *downloader.Downloader
-	peers map[int64]tg.InputPeerClass // chatID -> InputPeer
-	root  context.Context
+	lg       *zap.Logger
+	api      *tg.Client
+	dl       *downloader.Downloader
+	peers    map[int64]tg.InputPeerClass // chatID -> InputPeer
+	root     context.Context
+	username string // мой @username (для пингов)
 
 	mu       sync.Mutex
 	chats    map[int64]*chatState
 	people   map[int64]string // id → "Имя (id 123, @ник)"
+	titles   map[int64]string // chatID → название группы/ника
 	style    []string         // мои сообщения из studyChats
 	ctxBlock string           // готовый блок контекста для промпта
 
@@ -547,12 +614,14 @@ func run(ctx context.Context, lg *zap.Logger) error {
 		peers:  make(map[int64]tg.InputPeerClass),
 		chats:  make(map[int64]*chatState),
 		people: make(map[int64]string),
+		titles: make(map[int64]string),
 		killed: make(map[int64]bool),
 		root:   ctx,
 	}
 
 	dispatcher := tg.NewUpdateDispatcher()
-	dispatcher.OnNewMessage(a.onNewMessage)
+	dispatcher.OnNewMessage(a.onNewMessage)               // личка и обычные группы
+	dispatcher.OnNewChannelMessage(a.onNewChannelMessage) // супергруппы и каналы
 
 	upd := updates.New(updates.Config{
 		Handler: dispatcher,
@@ -582,6 +651,7 @@ func run(ctx context.Context, lg *zap.Logger) error {
 		if err != nil {
 			return fmt.Errorf("self: %w", err)
 		}
+		a.username = self.Username
 		lg.Info("вошли в аккаунт",
 			zap.Int64("id", self.ID),
 			zap.String("username", self.Username),
@@ -631,14 +701,23 @@ func promptCode(_ context.Context, _ *tg.AuthSentCode) (string, error) {
 
 func (a *app) study(ctx context.Context) {
 	for _, sc := range studyChats {
+		chatID := sc.ChatID
+		if chatID == 0 && sc.Username != "" {
+			id, ok := a.resolveUsername(ctx, sc.Username)
+			if !ok {
+				a.lg.Warn("study: не нашёл чат по @username", zap.String("username", sc.Username))
+				continue
+			}
+			chatID = id
+		}
 		limit := sc.Last
 		if limit <= 0 {
-			limit = 100
+			limit = defaultStudyLast
 		}
-		peer, ok := a.peer(ctx, sc.ChatID)
+		peer, ok := a.peer(ctx, chatID)
 		if !ok {
 			a.lg.Warn("study: чат не найден (напиши в него разок или открой в Telegram)",
-				zap.Int64("chat", sc.ChatID))
+				zap.Int64("chat", chatID))
 			continue
 		}
 		hist, err := a.api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
@@ -646,7 +725,7 @@ func (a *app) study(ctx context.Context) {
 			Limit: limit,
 		})
 		if err != nil {
-			a.lg.Warn("study: getHistory", zap.Int64("chat", sc.ChatID), zap.Error(err))
+			a.lg.Warn("study: getHistory", zap.Int64("chat", chatID), zap.Error(err))
 			continue
 		}
 		var msgs []tg.MessageClass
@@ -661,7 +740,7 @@ func (a *app) study(ctx context.Context) {
 		}
 		a.rememberUserClasses(users)
 
-		mine, total := 0, 0
+		mine, others := 0, 0
 		for _, mc := range msgs {
 			m, ok := mc.(*tg.Message)
 			if !ok {
@@ -671,17 +750,19 @@ func (a *app) study(ctx context.Context) {
 			if text == "" {
 				continue // медиа без подписи не даёт стиля
 			}
-			total++
 			if m.Out {
 				mine++
-				a.addStyleSample(text)
+				a.addStyleSample(text) // мои сообщения → примеры стиля
+			} else {
+				others++
 			}
 		}
 		a.lg.Info("study: чат изучен",
-			zap.Int64("chat", sc.ChatID),
+			zap.Int64("chat", chatID),
+			zap.String("название", a.title(chatID)),
 			zap.Int("прочитано", limit),
-			zap.Int("сообщений", total),
-			zap.Int("моих", mine))
+			zap.Int("моих", mine),
+			zap.Int("чужих", others))
 	}
 	a.ctxBlock = a.buildContextBlock()
 }
@@ -757,36 +838,72 @@ func (a *app) onNewMessage(ctx context.Context, e tg.Entities, u *tg.UpdateNewMe
 	if !ok {
 		return nil
 	}
+	return a.processMessage(ctx, e, msg)
+}
+
+// onNewChannelMessage — сообщения в супергруппах и каналах.
+func (a *app) onNewChannelMessage(ctx context.Context, e tg.Entities, u *tg.UpdateNewChannelMessage) error {
+	msg, ok := u.Message.(*tg.Message)
+	if !ok {
+		return nil
+	}
+	return a.processMessage(ctx, e, msg)
+}
+
+// processMessage — общая обработка входящего сообщения (личка и группы).
+func (a *app) processMessage(ctx context.Context, e tg.Entities, msg *tg.Message) error {
 	a.rememberEntities(e)
 
 	chatID, ok := peerToChatID(msg.PeerID)
 	if !ok {
 		return nil
 	}
+	isGroup := chatID < 0
 
-	// Мои сообщения (с телефона): /stop и /start глушат/включают бота.
+	// Мои сообщения (с телефона): /stop и /start + запоминаем для пингов.
 	if msg.Out {
 		cmd := strings.ToLower(strings.TrimSpace(msg.Message))
-		if strings.HasPrefix(cmd, "/stop") {
+		switch {
+		case strings.HasPrefix(cmd, "/stop"):
 			a.killedMu.Lock()
 			a.killed[chatID] = true
 			a.killedMu.Unlock()
 			a.lg.Info("заглушил чат", zap.Int64("chat", chatID))
-		} else if strings.HasPrefix(cmd, "/start") {
+		case strings.HasPrefix(cmd, "/start"):
 			a.killedMu.Lock()
 			delete(a.killed, chatID)
 			a.killedMu.Unlock()
 			a.lg.Info("включил чат", zap.Int64("chat", chatID))
 		}
+		if text := strings.TrimSpace(msg.Message); text != "" {
+			a.recordOwn(chatID, msg.ID, text)
+		}
 		return nil
 	}
 
-	if len(allow) > 0 && !allow[chatID] {
+	if isGroup {
+		if len(groupAllow) > 0 && !groupAllow[chatID] {
+			a.lg.Info("пропуск: группа не в group_allow (добавь id в config.json → group_allow)",
+				zap.Int64("chat", chatID), zap.String("название", a.title(chatID)))
+			return nil
+		}
+	} else if len(allow) > 0 && !allow[chatID] {
 		a.lg.Info("пропуск: чат не в allow (добавь id в config.json → allow)",
 			zap.Int64("chat", chatID))
 		return nil
 	}
-	if user := e.Users[chatID]; user != nil && user.Bot {
+
+	senderID := int64(0)
+	if p, ok := msg.FromID.(*tg.PeerUser); ok {
+		senderID = p.UserID
+	}
+	if isGroup {
+		if u := e.Users[senderID]; u != nil && u.Bot {
+			a.lg.Info("пропуск: пишет бот",
+				zap.Int64("chat", chatID), zap.String("от", a.who(senderID)))
+			return nil
+		}
+	} else if user := e.Users[chatID]; user != nil && user.Bot {
 		a.lg.Info("пропуск: пишет бот", zap.Int64("chat", chatID))
 		return nil
 	}
@@ -810,14 +927,112 @@ func (a *app) onNewMessage(ctx context.Context, e tg.Entities, u *tg.UpdateNewMe
 		text = "[прислали фото без подписи]"
 	}
 
+	if isGroup {
+		ping := a.isPing(chatID, msg, text)
+		if !ping && !a.groupAllowed(chatID) {
+			a.lg.Debug("пропуск: группа, обычное сообщение (шанс group_reply_chance / кулдаун)",
+				zap.Int64("chat", chatID), zap.String("от", a.who(senderID)))
+			return nil
+		}
+		if ping {
+			a.lg.Info("пинг в группе (ответ на моё / @ник)",
+				zap.Int64("chat", chatID), zap.String("от", a.who(senderID)))
+		}
+		text = a.who(senderID) + ": " + text
+	}
+
 	a.appendHistory(chatID, histMsg{Role: "user", Text: text, Image: image})
 	a.lg.Info("incoming",
 		zap.Int64("chat", chatID),
+		zap.String("название", a.title(chatID)),
 		zap.Bool("фото", image != ""),
 		zap.String("text", text))
 
 	a.scheduleReply(chatID)
 	return nil
+}
+
+// isPing: в группе ответили на моё сообщение или упомянули мой @ник.
+func (a *app) isPing(chatID int64, msg *tg.Message, text string) bool {
+	if !groupPingAlwaysOn {
+		return false
+	}
+	if hdr, ok := msg.ReplyTo.(*tg.MessageReplyHeader); ok && hdr.ReplyToMsgID != 0 {
+		a.mu.Lock()
+		st := a.chats[chatID]
+		own := st != nil && st.ownIDs[hdr.ReplyToMsgID]
+		a.mu.Unlock()
+		if own {
+			return true
+		}
+	}
+	if a.username != "" && strings.Contains(strings.ToLower(text), "@"+strings.ToLower(a.username)) {
+		return true
+	}
+	return false
+}
+
+// groupAllowed: отвечать ли в группе на обычное (не пинг) сообщение —
+// с шансом groupReplyChance и не чаще groupCooldown.
+func (a *app) groupAllowed(chatID int64) bool {
+	if groupReplyChance <= 0 || randFloat() >= groupReplyChance {
+		return false
+	}
+	if groupCooldown > 0 {
+		a.mu.Lock()
+		st := a.chats[chatID]
+		var last time.Time
+		if st != nil {
+			last = st.lastAuto
+		}
+		a.mu.Unlock()
+		if time.Since(last) < groupCooldown {
+			return false
+		}
+	}
+	return true
+}
+
+// recordOwn запоминает моё сообщение: id (для пингов) и текст в историю.
+func (a *app) recordOwn(chatID int64, msgID int, text string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	st := a.stateLocked(chatID)
+	if msgID != 0 {
+		if st.ownIDs[msgID] {
+			return
+		}
+		st.ownIDs[msgID] = true
+	}
+	if text == "" {
+		return
+	}
+	st.history = append(st.history, histMsg{Role: "assistant", Text: text})
+	if limit := settings.HistoryLimit * 2; limit > 0 && len(st.history) > limit {
+		st.history = st.history[len(st.history)-limit:]
+	}
+}
+
+func (a *app) title(chatID int64) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.titles[chatID]
+}
+
+func (a *app) who(id int64) string {
+	if id == 0 {
+		return "кто-то"
+	}
+	a.mu.Lock()
+	name, ok := a.people[id]
+	a.mu.Unlock()
+	if !ok {
+		return fmt.Sprintf("id%d", id)
+	}
+	if i := strings.Index(name, " ("); i > 0 {
+		return name[:i]
+	}
+	return name
 }
 
 func (a *app) isKilled(chatID int64) bool {
@@ -891,7 +1106,12 @@ func (a *app) reply(ctx context.Context, chatID int64) {
 		return
 	}
 	a.noteSent()
-	a.appendHistory(chatID, histMsg{Role: "assistant", Text: text})
+	a.recordOwn(chatID, msgID, text) // id → для пингов «ответ на моё», текст → в историю
+	if chatID < 0 {
+		a.mu.Lock()
+		a.stateLocked(chatID).lastAuto = time.Now()
+		a.mu.Unlock()
+	}
 	a.lg.Info("ответил",
 		zap.Int64("chat", chatID),
 		zap.Int("id", msgID),
@@ -1112,11 +1332,14 @@ func (a *app) rememberEntities(e tg.Entities) {
 	for id, ch := range e.Chats {
 		if ch != nil {
 			a.peers[-id] = &tg.InputPeerChat{ChatID: id}
+			a.titles[-id] = ch.Title
 		}
 	}
 	for id, ch := range e.Channels {
 		if ch != nil && !ch.Min && ch.AccessHash != 0 {
-			a.peers[-(int64(1_000_000_000_000) + id)] = &tg.InputPeerChannel{ChannelID: id, AccessHash: ch.AccessHash}
+			cid := -(int64(1_000_000_000_000) + id)
+			a.peers[cid] = &tg.InputPeerChannel{ChannelID: id, AccessHash: ch.AccessHash}
+			a.titles[cid] = ch.Title
 		}
 	}
 }
@@ -1172,18 +1395,54 @@ func (a *app) scanDialogs(ctx context.Context) {
 		switch c := cc.(type) {
 		case *tg.Chat:
 			a.peers[-c.ID] = &tg.InputPeerChat{ChatID: c.ID}
+			a.titles[-c.ID] = c.Title
 		case *tg.Channel:
 			if c.AccessHash != 0 {
-				a.peers[-(int64(1_000_000_000_000) + c.ID)] = &tg.InputPeerChannel{ChannelID: c.ID, AccessHash: c.AccessHash}
+				cid := -(int64(1_000_000_000_000) + c.ID)
+				a.peers[cid] = &tg.InputPeerChannel{ChannelID: c.ID, AccessHash: c.AccessHash}
+				a.titles[cid] = c.Title
 			}
 		}
 	}
 }
 
+// resolveUsername превращает @username (человека, группы, супергруппы,
+// канала) в «человеческий» chat id и запоминает peer для запросов.
+func (a *app) resolveUsername(ctx context.Context, username string) (int64, bool) {
+	username = strings.TrimPrefix(strings.TrimSpace(username), "@")
+	if username == "" {
+		return 0, false
+	}
+	res, err := a.api.ContactsResolveUsername(ctx, &tg.ContactsResolveUsernameRequest{
+		Username: username,
+	})
+	if err != nil {
+		a.lg.Warn("resolve @username не удался", zap.String("username", username), zap.Error(err))
+		return 0, false
+	}
+	a.rememberUserClasses(res.Users)
+	a.mu.Lock()
+	for _, cc := range res.Chats {
+		switch c := cc.(type) {
+		case *tg.Channel:
+			if c.AccessHash != 0 {
+				cid := -(int64(1_000_000_000_000) + c.ID)
+				a.peers[cid] = &tg.InputPeerChannel{ChannelID: c.ID, AccessHash: c.AccessHash}
+				a.titles[cid] = c.Title
+			}
+		case *tg.Chat:
+			a.peers[-c.ID] = &tg.InputPeerChat{ChatID: c.ID}
+			a.titles[-c.ID] = c.Title
+		}
+	}
+	a.mu.Unlock()
+	return peerToChatID(res.Peer)
+}
+
 func (a *app) stateLocked(chatID int64) *chatState {
 	st, ok := a.chats[chatID]
 	if !ok {
-		st = &chatState{}
+		st = &chatState{ownIDs: map[int]bool{}}
 		a.chats[chatID] = st
 	}
 	return st
