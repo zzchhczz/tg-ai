@@ -72,7 +72,7 @@ func (c *peerCache) get(id int64) (tg.InputPeerClass, bool) {
 }
 
 // ScanDialogs загружает последние 100 диалогов в кэш (access hash'и).
-func (c *peerCache) ScanDialogs(ctx context.Context, api *tg.API) error {
+func (c *peerCache) ScanDialogs(ctx context.Context, api *tg.Client) error {
 	res, err := api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
 		OffsetPeer: &tg.InputPeerEmpty{},
 		Limit:      100,
@@ -91,7 +91,7 @@ func (c *peerCache) ScanDialogs(ctx context.Context, api *tg.API) error {
 
 // Resolve возвращает InputPeer по id из конфига/лога: сначала из кэша,
 // если нет — обновляет список диалогов и пробует ещё раз.
-func (c *peerCache) Resolve(ctx context.Context, api *tg.API, id int64) (tg.InputPeerClass, bool) {
+func (c *peerCache) Resolve(ctx context.Context, api *tg.Client, id int64) (tg.InputPeerClass, bool) {
 	if p, ok := c.get(id); ok {
 		return p, true
 	}

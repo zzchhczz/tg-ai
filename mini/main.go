@@ -10,7 +10,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/rand"
+	crand "crypto/rand"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -32,6 +32,7 @@ import (
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 	"go.uber.org/zap"
 )
 
@@ -88,7 +89,7 @@ type chatState struct {
 
 type app struct {
 	lg    *zap.Logger
-	api   *tg.API
+	api   *tg.Client
 	peers map[int64]tg.InputPeerClass // chatID -> InputPeer
 	root  context.Context
 
@@ -381,9 +382,8 @@ func (a *app) send(ctx context.Context, peer tg.InputPeerClass, text string) (in
 		if err == nil {
 			return messageIDFromUpdates(res), nil
 		}
-		var fw *tg.FloodWaitError
-		if errors.As(err, &fw) && attempt < 2 {
-			wait := time.Duration(fw.Seconds+2) * time.Second
+		if wait, isFlood := tgerr.AsFloodWait(err); isFlood && attempt < 2 {
+			wait += 2 * time.Second
 			a.lg.Warn("FLOOD_WAIT", zap.Duration("wait", wait))
 			if !sleepCtx(ctx, wait) {
 				return 0, ctx.Err()

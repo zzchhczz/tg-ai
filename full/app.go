@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 // channelOffset — базовые id каналов/супергрупп в «человеческом» виде:
@@ -20,9 +21,8 @@ import (
 const channelOffset = int64(1_000_000_000_000)
 
 const (
-	maxStyleSamples = 40  // сколько моих сообщений из ContextChats давать как пример стиля
-	maxPeopleInCtx  = 30  // сколько участников перечислять в промпте
-	maxReplyLen     = 3000
+	maxStyleSamples = 40 // сколько моих сообщений из ContextChats давать как пример стиля
+	maxPeopleInCtx  = 30 // сколько участников перечислять в промпте
 )
 
 // chatMessage — сообщение в формате OpenAI/OpenRouter.
@@ -51,7 +51,7 @@ type chatState struct {
 type App struct {
 	cfg      Config
 	log      *zap.Logger
-	api      *tg.API
+	api      *tg.Client
 	llm      *LLM
 	peers    *peerCache
 	groups   map[int64]GroupConfig
@@ -367,9 +367,8 @@ func (a *App) send(ctx context.Context, peer tg.InputPeerClass, text string) (in
 		if err == nil {
 			return messageIDFromUpdates(res), nil
 		}
-		var fw *tg.FloodWaitError
-		if errors.As(err, &fw) && attempt < 2 {
-			wait := time.Duration(fw.Seconds+2) * time.Second
+		if wait, isFlood := tgerr.AsFloodWait(err); isFlood && attempt < 2 {
+			wait += 2 * time.Second
 			a.log.Warn("flood wait on send", zap.Duration("wait", wait))
 			if !sleepCtx(ctx, wait) {
 				return 0, ctx.Err()
