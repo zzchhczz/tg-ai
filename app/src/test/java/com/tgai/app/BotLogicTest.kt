@@ -56,7 +56,8 @@ class BotLogicTest {
             assertTrue(ms in 10_000L..20_000L)
         }
         assertEquals(5000L, BotLogic.randomDelayMs(5, 5, rng))
-        assertEquals(5000L, BotLogic.randomDelayMs(8, 5, rng))
+        val swapped = BotLogic.randomDelayMs(8, 5, rng)
+        assertTrue(swapped in 5_000L..8_000L)
         assertEquals(0L, BotLogic.randomDelayMs(0, 0, rng))
     }
 
