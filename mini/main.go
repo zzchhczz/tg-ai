@@ -1993,14 +1993,15 @@ func (a *app) scanDialogs(ctx context.Context) {
 			users   []tg.UserClass
 			chats   []tg.ChatClass
 			dialogs []tg.DialogClass
+			msgs    []tg.MessageClass
 			more    bool
 		)
 		switch d := res.(type) {
 		case *tg.MessagesDialogs:
-			users, chats, dialogs = d.Users, d.Chats, d.Dialogs
+			users, chats, dialogs, msgs = d.Users, d.Chats, d.Dialogs, d.Messages
 			more = false
 		case *tg.MessagesDialogsSlice:
-			users, chats, dialogs = d.Users, d.Chats, d.Dialogs
+			users, chats, dialogs, msgs = d.Users, d.Chats, d.Dialogs, d.Messages
 			more = true
 		default:
 			return
@@ -2030,9 +2031,18 @@ func (a *app) scanDialogs(ctx context.Context) {
 		if !ok {
 			return
 		}
-		top, ok := dl.TopMessage.(*tg.Message)
-		if !ok {
+		// В TL dialog.top_message — это int (id верхнего сообщения), а не объект.
+		topID := dl.TopMessage
+		if topID == 0 {
 			return
+		}
+		// Дата верхнего сообщения — из d.Messages (нужна для offset_date).
+		topDate := 0
+		for _, mc := range msgs {
+			if m, ok := mc.(*tg.Message); ok && m.ID == topID {
+				topDate = m.Date
+				break
+			}
 		}
 		peerID, ok := peerToChatID(dl.Peer)
 		if !ok {
@@ -2044,7 +2054,10 @@ func (a *app) scanDialogs(ctx context.Context) {
 		if !ok {
 			return
 		}
-		offsetPeer, offsetID, offsetDate = p, top.ID, top.Date
+		if offsetPeer == p && offsetID == topID {
+			return // страница не сдвинулась — дальше смысла нет
+		}
+		offsetPeer, offsetID, offsetDate = p, topID, topDate
 	}
 }
 
