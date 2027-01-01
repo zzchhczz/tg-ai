@@ -156,4 +156,56 @@ class BotLogicTest {
         assertEquals("abcd…", short)
         assertTrue(LinkReader.buildLinkAttachment("https://x.y", "page", true).contains("https://x.y"))
     }
+
+    @Test
+    fun personalRulesMatchByChatNameAndScope() {
+        val rules = listOf(
+            com.tgai.app.data.PersonalRule(id = "1", mode = "chat", chatId = 100, instruction = "chat rule", scope = "all"),
+            com.tgai.app.data.PersonalRule(id = "2", mode = "name", name = "Аня", instruction = "name rule", scope = "group"),
+            com.tgai.app.data.PersonalRule(id = "3", mode = "name", name = "@maks", instruction = "private rule", scope = "private", enabled = false),
+        )
+        val inPrivateChat = BotLogic.applicableRules(rules, 100, false, "Аня", "Аня", "привет")
+        assertTrue(inPrivateChat.any { it.id == "1" })
+        assertFalse(inPrivateChat.any { it.id == "2" }) // group-only scope
+        assertFalse(inPrivateChat.any { it.id == "3" }) // disabled
+
+        val inGroup = BotLogic.applicableRules(rules, -500, true, "Друзья", "Аня Иванова", "как дела")
+        assertTrue(inGroup.any { it.id == "2" }) // by name in group
+        assertFalse(inGroup.any { it.id == "1" }) // other chat
+
+        val noMatch = BotLogic.applicableRules(rules, -500, true, "Друзья", "Борис", "привет")
+        assertTrue(noMatch.isEmpty())
+    }
+
+    @Test
+    fun personalBlockIncludesInstructionsAndFeedback() {
+        val rules = listOf(
+            com.tgai.app.data.PersonalRule(id = "1", mode = "chat", chatId = 7, instruction = "говори с юмором"),
+        )
+        val feedback = listOf(
+            com.tgai.app.data.FeedbackNote(id = "f1", chatId = 7, text = "не пиши длинно"),
+            com.tgai.app.data.FeedbackNote(id = "f2", chatId = 8, text = "другое"),
+        )
+        val block = BotLogic.personalBlock(rules, feedback, 7, false, "Чат", "Имя", "текст", "ru")
+        assertTrue(block.contains("говори с юмором"))
+        assertTrue(block.contains("не пиши длинно"))
+        assertFalse(block.contains("другое"))
+        val empty = BotLogic.personalBlock(emptyList(), emptyList(), 7, false, "Чат", "Имя", "текст", "en")
+        assertEquals("", empty)
+    }
+
+    @Test
+    fun imageTagExtractionAndInstruction() {
+        val (clean, prompt) = BotLogic.extractImageTag("Держи!\n[IMAGE: a cute orange cat on a windowsill]")
+        assertEquals("Держи!", clean)
+        assertEquals("a cute orange cat on a windowsill", prompt)
+        val (unchanged, none) = BotLogic.extractImageTag("просто текст")
+        assertEquals("просто текст", unchanged)
+        assertEquals(null, none)
+        val sysRu = BotLogic.buildSystemPrompt("Persona", "", "", "auto", "ru", personalBlock = "rules", imageGen = true)
+        assertTrue(sysRu.contains("rules"))
+        assertTrue(sysRu.contains("[IMAGE:"))
+        val sysEn = BotLogic.buildSystemPrompt("Persona", "", "", "auto", "en", imageGen = true)
+        assertTrue(sysEn.contains("Image generation"))
+    }
 }

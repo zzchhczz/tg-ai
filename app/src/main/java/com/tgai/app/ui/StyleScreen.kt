@@ -106,6 +106,7 @@ fun StyleScreen(vm: AppViewModel) {
         MainHeader(title = t("style_title"), subtitle = t("style_preview_note"))
         Spacer(Modifier.height(10.dp))
 
+        Reveal(index = 0) {
         // ----------------------------------------------------------- preview
         SectionLabel(text = t("style_preview_title"))
         GlassCard(
@@ -149,7 +150,9 @@ fun StyleScreen(vm: AppViewModel) {
             }
         }
         Spacer(Modifier.height(16.dp))
+        }
 
+        Reveal(index = 1) {
         // ------------------------------------------------------------- theme
         SectionLabel(text = t("style_section_theme"))
         SegmentedControl(
@@ -203,7 +206,9 @@ fun StyleScreen(vm: AppViewModel) {
             }
         }
         Spacer(Modifier.height(16.dp))
+        }
 
+        Reveal(index = 2) {
         // ----------------------------------------------------------- palette
         SectionLabel(text = t("style_palette"))
         GlassCard(
@@ -236,7 +241,9 @@ fun StyleScreen(vm: AppViewModel) {
             }
         }
         Spacer(Modifier.height(16.dp))
+        }
 
+        Reveal(index = 3) {
         // -------------------------------------------------------- background
         SectionLabel(text = t("style_background"))
         GlassCard(
@@ -283,9 +290,20 @@ fun StyleScreen(vm: AppViewModel) {
                 valueText = { "${(it * 100).roundToInt()}%" },
                 onChange = { vm.updateSettings(settings.copy(backgroundDim = it)) },
             )
+            SettingSlider(
+                title = t("style_blur"),
+                desc = t("style_blur_desc"),
+                value = settings.backgroundBlur,
+                valueRange = 0f..40f,
+                steps = 39,
+                valueText = { "${it.roundToInt()}" },
+                onChange = { vm.updateSettings(settings.copy(backgroundBlur = it)) },
+            )
         }
         Spacer(Modifier.height(16.dp))
+        }
 
+        Reveal(index = 4) {
         // -------------------------------------------------------------- font
         SectionLabel(text = t("style_font"))
         GlassCard(
@@ -397,6 +415,8 @@ fun StyleScreen(vm: AppViewModel) {
                 onCheckedChange = { vm.updateSettings(settings.copy(animations = it)) },
             )
         }
+        }
+
         Spacer(Modifier.height(24.dp))
     }
 

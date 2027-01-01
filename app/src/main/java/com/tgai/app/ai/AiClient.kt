@@ -294,9 +294,9 @@ object AiClient {
 
     // ------------------------------------------------------------ HTTP transport
 
-    private data class HttpResponse(val code: Int, val body: String)
+    internal data class HttpResponse(val code: Int, val body: String)
 
-    private fun postJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int = 120_000): HttpResponse {
+    internal fun postJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int = 120_000): HttpResponse {
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -331,7 +331,7 @@ object AiClient {
         }
     }
 
-    private fun getJson(url: String, headers: Map<String, String>, timeoutMs: Int = 30_000): HttpResponse {
+    internal fun getJson(url: String, headers: Map<String, String>, timeoutMs: Int = 30_000): HttpResponse {
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -351,7 +351,7 @@ object AiClient {
         }
     }
 
-    private fun headersFor(config: AiConfig): Map<String, String> {
+    internal fun headersFor(config: AiConfig): Map<String, String> {
         val h = LinkedHashMap<String, String>()
         if (config.provider != AiProvider.GEMINI) {
             h["Authorization"] = "Bearer ${config.apiKey.trim()}"
@@ -363,7 +363,7 @@ object AiClient {
         return h
     }
 
-    private fun errorMessage(code: Int, body: String): String {
+    internal fun errorMessage(code: Int, body: String): String {
         val parsed = runCatching { JSONObject(body) }.getOrNull()
         val err = parsed?.optJSONObject("error")?.optString("message", "")
             ?: parsed?.optJSONArray("error")?.optString(0, "")

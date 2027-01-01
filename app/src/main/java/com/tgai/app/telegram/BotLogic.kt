@@ -2,6 +2,8 @@ package com.tgai.app.telegram
 
 import com.tgai.app.data.AiConfig
 import com.tgai.app.data.BotConfig
+import com.tgai.app.data.FeedbackNote
+import com.tgai.app.data.PersonalRule
 import com.tgai.app.data.DEFAULT_SYSTEM_PROMPT_EN
 import com.tgai.app.data.DEFAULT_SYSTEM_PROMPT_RU
 import java.util.Random
@@ -117,18 +119,102 @@ object BotLogic {
         return s
     }
 
+    /** Rules that apply to the current chat / sender (by chat id or by fuzzy name match). */
+    fun applicableRules(
+        rules: List<PersonalRule>,
+        chatId: Long,
+        isGroup: Boolean,
+        chatTitle: String,
+        senderName: String,
+        messageText: String,
+    ): List<PersonalRule> {
+        if (rules.isEmpty()) return emptyList()
+        val scope = if (isGroup) "group" else "private"
+        val haystack = listOf(chatTitle, senderName, messageText).joinToString(" ").lowercase()
+        return rules.filter { rule ->
+            if (!rule.enabled || rule.instruction.isBlank()) return@filter false
+            if (rule.scope != "all" && rule.scope != scope) return@filter false
+            if (rule.isNameMode) {
+                val name = rule.name.trim().removePrefix("@").lowercase()
+                name.isNotEmpty() && haystack.contains(name)
+            } else {
+                rule.chatId == chatId
+            }
+        }
+    }
+
+    /**
+     * Builds the per-chat persona block: personal instructions for this contact plus
+     * corrections written from the chat thread ("don't reply like that, do it this way").
+     */
+    fun personalBlock(
+        rules: List<PersonalRule>,
+        feedback: List<FeedbackNote>,
+        chatId: Long,
+        isGroup: Boolean,
+        chatTitle: String,
+        senderName: String,
+        messageText: String,
+        lang: String,
+    ): String {
+        val ru = lang != "en"
+        val applicable = applicableRules(rules, chatId, isGroup, chatTitle, senderName, messageText)
+        val notes = feedback.filter { it.chatId == chatId && it.text.isNotBlank() }.takeLast(20)
+        if (applicable.isEmpty() && notes.isEmpty()) return ""
+        val b = StringBuilder()
+        if (applicable.isNotEmpty()) {
+            b.append(
+                if (ru) "[Личные инструкции — как отвечать этому человеку:]\n"
+                else "[Personal instructions — how to reply to this person:]\n",
+            )
+            applicable.forEach { b.append("- ").append(it.instruction.trim()).append("\n") }
+        }
+        if (notes.isNotEmpty()) {
+            if (b.isNotEmpty()) b.append("\n")
+            b.append(
+                if (ru) "[Мои правки — так писать нельзя, учитывай и делай иначе:]\n"
+                else "[My corrections — do not write like that, take them into account:]\n",
+            )
+            notes.forEach { b.append("- ").append(it.text.trim()).append("\n") }
+        }
+        return b.toString().trim()
+    }
+
+    fun imageGenInstruction(lang: String): String = if (lang == "en") {
+        "[Image generation: if the user asks you to draw, generate or send a picture/photo/illustration, " +
+            "reply with ONLY a single tag [IMAGE: detailed description in English] and nothing else. " +
+            "The app will generate and send the picture automatically.]"
+    } else {
+        "[Генерация картинок: если пользователь просит нарисовать, сгенерировать или прислать картинку/фото/иллюстрацию, " +
+            "ответь ТОЛЬКО одной меткой [IMAGE: подробное описание на английском] и больше ничем. " +
+            "Приложение само сгенерирует и отправит картинку.]"
+    }
+
+    /** Finds the first [IMAGE: prompt] tag, returns the cleaned text and the prompt (null if absent). */
+    fun extractImageTag(raw: String): Pair<String, String?> {
+        val match = Regex("\\[\\s*IMAGE\\s*:\\s*([^\\]]+)]", RegexOption.IGNORE_CASE).find(raw) ?: return raw to null
+        val prompt = match.groupValues.getOrNull(1)?.trim().orEmpty()
+        if (prompt.isEmpty()) return raw to null
+        val cleaned = raw.replace(match.value, "").trim()
+        return cleaned to prompt
+    }
+
     fun buildSystemPrompt(
         basePrompt: String,
         learnedBlock: String,
         extraPrompt: String,
         replyLanguage: String,
         lang: String,
+        personalBlock: String = "",
+        imageGen: Boolean = false,
     ): String {
         val defaultPrompt = if (replyLanguage == "en" || lang == "en") DEFAULT_SYSTEM_PROMPT_EN else DEFAULT_SYSTEM_PROMPT_RU
         val base = basePrompt.trim().ifEmpty { defaultPrompt }
         val b = StringBuilder(base)
         if (learnedBlock.isNotBlank()) b.append("\n\n").append(learnedBlock.trim())
+        if (personalBlock.isNotBlank()) b.append("\n\n").append(personalBlock.trim())
         if (extraPrompt.isNotBlank()) b.append("\n\n").append(extraPrompt.trim())
+        if (imageGen) b.append("\n\n").append(imageGenInstruction(lang))
         when (replyLanguage) {
             "ru" -> b.append("\n\n[Отвечай по-русски.]")
             "en" -> b.append("\n\n[Reply in English.]")

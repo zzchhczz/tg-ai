@@ -3,6 +3,8 @@ package com.tgai.app.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -41,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -71,7 +76,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -85,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tgai.app.ui.theme.LocalAnimationsEnabled
 import com.tgai.app.ui.theme.LocalAppBackgroundPath
+import com.tgai.app.ui.theme.LocalBackgroundBlur
 import com.tgai.app.ui.theme.LocalBackgroundDim
 import com.tgai.app.ui.theme.LocalGlassColors
 import kotlinx.coroutines.Dispatchers
@@ -146,6 +154,14 @@ fun GlassBackgroundInternal(
     val effectivePath = if (useAppBackground) appBackground else imagePath
     var bitmap by remember(effectivePath) { mutableStateOf<Bitmap?>(null) }
 
+    // Whole-theme colour transitions: changing palette or style cross-fades the background.
+    val animBgTop by animateColorAsState(c.bgTop, tween(520), label = "bgTop")
+    val animBgBottom by animateColorAsState(c.bgBottom, tween(520), label = "bgBottom")
+    val animGlowA by animateColorAsState(c.glowA, tween(520), label = "glowA")
+    val animGlowB by animateColorAsState(c.glowB, tween(520), label = "glowB")
+    val animGlowC by animateColorAsState(c.glowC, tween(520), label = "glowC")
+    val animScrim by animateColorAsState(c.scrim, tween(520), label = "scrim")
+
     LaunchedEffect(effectivePath) {
         bitmap = if (effectivePath.isNullOrBlank()) {
             null
@@ -173,10 +189,14 @@ fun GlassBackgroundInternal(
     )
     val drift: () -> Float = if (animated) ({ driftState.value }) else ({ 0f })
 
+    val blurSetting = LocalBackgroundBlur.current
+    // Frosted glass always blurs the user's background like frozen glass, even if the slider is at 0.
+    val effectiveBlur = if (c.isFrosted) maxOf(blurSetting, 14f) else blurSetting
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(c.bgTop, c.bgBottom))),
+            .background(Brush.verticalGradient(listOf(animBgTop, animBgBottom))),
     ) {
         bitmap?.let { picture ->
             Image(
@@ -184,7 +204,14 @@ fun GlassBackgroundInternal(
                 contentDescription = null,
                 modifier = Modifier
                     .matchParentSize()
-                    .graphicsLayer { alpha = imageAlpha },
+                    .graphicsLayer { alpha = imageAlpha }
+                    .then(
+                        if (effectiveBlur > 0.5f) {
+                            Modifier.blur(effectiveBlur.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 contentScale = ContentScale.Crop,
             )
             Box(
@@ -193,9 +220,9 @@ fun GlassBackgroundInternal(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                c.scrim.copy(alpha = (dim * 0.70f).coerceIn(0f, 0.9f)),
-                                c.scrim.copy(alpha = dim.coerceIn(0f, 0.9f)),
-                                c.scrim.copy(alpha = (dim + 0.16f).coerceIn(0f, 0.92f)),
+                                animScrim.copy(alpha = (dim * 0.70f).coerceIn(0f, 0.9f)),
+                                animScrim.copy(alpha = dim.coerceIn(0f, 0.9f)),
+                                animScrim.copy(alpha = (dim + 0.16f).coerceIn(0f, 0.92f)),
                             ),
                         ),
                     ),
@@ -215,16 +242,16 @@ fun GlassBackgroundInternal(
             Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
-                val strength = (if (c.isGlass) 1f else 0.18f) * (if (bitmap != null) 0.5f else 1f)
-                val orbAlpha = if (c.isFrosted) 0.36f else 0.44f
+                val strength = (if (c.isGlass) 1f else 0.24f) * (if (bitmap != null) 0.5f else 1f)
+                val orbAlpha = if (c.isFrosted) 0.32f else 0.44f
 
                 val r1 = w * 0.86f
                 val c1 = Offset(w * 0.92f, h * 0.06f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            c.glowA.copy(alpha = orbAlpha * strength),
-                            c.glowA.copy(alpha = 0.12f * strength),
+                            animGlowA.copy(alpha = orbAlpha * strength),
+                            animGlowA.copy(alpha = 0.12f * strength),
                             Color.Transparent,
                         ),
                         center = c1,
@@ -239,8 +266,8 @@ fun GlassBackgroundInternal(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            c.glowB.copy(alpha = 0.30f * strength),
-                            c.glowB.copy(alpha = 0.07f * strength),
+                            animGlowB.copy(alpha = 0.30f * strength),
+                            animGlowB.copy(alpha = 0.07f * strength),
                             Color.Transparent,
                         ),
                         center = c2,
@@ -265,15 +292,15 @@ fun GlassBackgroundInternal(
             Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
-                val strength = (if (c.isGlass) 1f else 0.16f) * (if (bitmap != null) 0.5f else 1f)
+                val strength = (if (c.isGlass) 1f else 0.22f) * (if (bitmap != null) 0.5f else 1f)
 
                 val r3 = w * 0.9f
                 val c3 = Offset(w * 0.86f, h * 0.96f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            c.glowC.copy(alpha = (if (c.isFrosted) 0.28f else 0.28f) * strength),
-                            c.glowC.copy(alpha = 0.05f * strength),
+                            animGlowC.copy(alpha = 0.28f * strength),
+                            animGlowC.copy(alpha = 0.05f * strength),
                             Color.Transparent,
                         ),
                         center = c3,
@@ -288,16 +315,15 @@ fun GlassBackgroundInternal(
                     drawRect(
                         brush = Brush.linearGradient(
                             colors = listOf(
-                                c.specular.copy(alpha = if (c.isFrosted) 0.30f else 0.055f),
+                                c.specular.copy(alpha = if (c.isFrosted) 0.26f else 0.055f),
                                 Color.Transparent,
-                                c.specular.copy(alpha = if (c.isFrosted) 0.14f else 0.022f),
+                                c.specular.copy(alpha = if (c.isFrosted) 0.12f else 0.022f),
                             ),
                             start = Offset(0f, 0f),
                             end = Offset(w, h * 0.55f),
                         ),
                     )
                     if (!c.isFrosted) {
-                        // Static micro specks (drawn once, not animated).
                         for (i in 0 until 30) {
                             val x = ((i * 73 + 17) % 101) / 101f * w
                             val y = ((i * 37 + 11) % 97) / 97f * h
@@ -306,6 +332,52 @@ fun GlassBackgroundInternal(
                                 Color.White.copy(alpha = a),
                                 radius = 1.1f * density,
                                 center = Offset(x, y),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Layer C — frost crystals for Frosted Glass: milky haze, fine ice specks and crystal needles.
+        if (c.isFrosted) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        val d = drift()
+                        translationX = -d * 6.dp.toPx()
+                        translationY = d * 4.dp.toPx()
+                    },
+            ) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val w = size.width
+                    val h = size.height
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.13f),
+                                Color.White.copy(alpha = 0.02f),
+                                Color.White.copy(alpha = 0.09f),
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(w, h),
+                        ),
+                    )
+                    for (i in 0 until 170) {
+                        val x = ((i * 7919 + 31) % 1000) / 1000f * w
+                        val y = ((i * 104729 + 17) % 1000) / 1000f * h
+                        val r = (0.7f + ((i * 13) % 5) * 0.55f) * density
+                        val a = 0.05f + 0.11f * (((i * 7) % 11) / 11f)
+                        drawCircle(Color.White.copy(alpha = a), radius = r, center = Offset(x, y))
+                        if (i % 8 == 0) {
+                            val dir = if (i % 16 == 0) 1f else -1f
+                            drawLine(
+                                color = Color.White.copy(alpha = a * 0.85f),
+                                start = Offset(x, y),
+                                end = Offset(x + dir * 15f * density, y + 20f * density),
+                                strokeWidth = 0.9f * density,
+                                cap = StrokeCap.Round,
                             )
                         }
                     }
@@ -332,7 +404,13 @@ fun GlassCard(
     val c = LocalGlassColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressScale = rememberPressScale(interaction, onClick != null)
+    val cardTopColor by animateColorAsState(c.cardTop, tween(420), label = "cardTop")
+    val cardBottomColor by animateColorAsState(c.cardBottom, tween(420), label = "cardBottom")
+    val borderStrong by animateColorAsState(c.cardBorderStrong, tween(420), label = "cardBorderStrong")
+    val borderMid by animateColorAsState(c.cardBorder, tween(420), label = "cardBorder")
+    val borderSoft by animateColorAsState(c.cardBorderSoft, tween(420), label = "cardBorderSoft")
     var base = modifier
+        .animateContentSize(animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f))
         .graphicsLayer {
             scaleX = pressScale
             scaleY = pressScale
@@ -347,7 +425,7 @@ fun GlassCard(
     }
     base = base
         .drawWithCache {
-            val fill = Brush.verticalGradient(listOf(c.cardTop, c.cardBottom))
+            val fill = Brush.verticalGradient(listOf(cardTopColor, cardBottomColor))
             val gloss = Brush.verticalGradient(
                 colors = listOf(
                     c.specular.copy(alpha = if (c.isFrosted) 0.55f else if (c.isGlass) 0.16f else 0.035f),
@@ -387,7 +465,7 @@ fun GlassCard(
                     listOf(highlight.copy(alpha = 0.95f), highlight.copy(alpha = 0.30f)),
                 )
             } else {
-                Brush.linearGradient(listOf(c.cardBorderStrong, c.cardBorder, c.cardBorderSoft))
+                Brush.linearGradient(listOf(borderStrong, borderMid, borderSoft))
             },
             shape = shape,
         )
@@ -408,6 +486,7 @@ fun GlassIconButton(
     val c = LocalGlassColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressScale = rememberPressScale(interaction)
+    val haptics = LocalHapticFeedback.current
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -421,7 +500,10 @@ fun GlassIconButton(
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onClick()
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {
@@ -447,10 +529,14 @@ fun PrimaryButton(
     val shape = RoundedCornerShape(50)
     val interaction = remember { MutableInteractionSource() }
     val pressScale = rememberPressScale(interaction, enabled)
+    val haptics = LocalHapticFeedback.current
+    val accentAnim by animateColorAsState(c.accent, tween(400), label = "primaryAccent")
+    val accent2Anim by animateColorAsState(c.accentSecondary, tween(400), label = "primaryAccent2")
+    val enabledAlpha by animateFloatAsState(if (enabled) 1f else 0.38f, tween(220), label = "primaryEnabled")
     Box(
         modifier = modifier
             .height(if (compact) 42.dp else 52.dp)
-            .alpha(if (enabled) 1f else 0.38f)
+            .alpha(enabledAlpha)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -458,9 +544,9 @@ fun PrimaryButton(
             .clip(shape)
             .drawWithCache {
                 val fill = if (c.isGlass) {
-                    Brush.horizontalGradient(listOf(c.accent, c.accentSecondary))
+                    Brush.horizontalGradient(listOf(accentAnim, accent2Anim))
                 } else {
-                    Brush.horizontalGradient(listOf(c.accent, c.accent))
+                    Brush.horizontalGradient(listOf(accentAnim, accentAnim))
                 }
                 val gloss = Brush.verticalGradient(
                     colors = listOf(c.specular.copy(alpha = if (c.isGlass) 0.30f else 0.12f), Color.Transparent),
@@ -481,7 +567,10 @@ fun PrimaryButton(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
-                onClick = onClick,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onClick()
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {
@@ -514,6 +603,7 @@ fun SecondaryButton(
     val shape = RoundedCornerShape(50)
     val interaction = remember { MutableInteractionSource() }
     val pressScale = rememberPressScale(interaction, enabled)
+    val haptics = LocalHapticFeedback.current
     Box(
         modifier = modifier
             .height(if (compact) 42.dp else 50.dp)
@@ -529,7 +619,10 @@ fun SecondaryButton(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
-                onClick = onClick,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onClick()
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {
@@ -583,6 +676,17 @@ fun GlassSwitch(
     )
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val checkAlpha by animateFloatAsState(
+        targetValue = if (checked && !locked) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 420f),
+        label = "switchCheck",
+    )
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(checked) {
+        pop.snapTo(1.16f)
+        pop.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 520f))
+    }
 
     val trackOff = if (c.isLight) c.textPrimary.copy(alpha = 0.16f) else c.surfaceHigh
     val trackOn = if (locked) c.textTertiary.copy(alpha = 0.62f) else c.accent
@@ -611,8 +715,9 @@ fun GlassSwitch(
             .size(trackWidth, trackHeight)
             .alpha(if (enabled) 1f else 0.4f)
             .graphicsLayer {
-                scaleX = 1f + 0.06f * press
-                scaleY = 1f + 0.06f * press
+                val popScale = pop.value * (1f + 0.06f * press)
+                scaleX = popScale
+                scaleY = popScale
             }
             .clip(RoundedCornerShape(50))
             .background(trackColor)
@@ -626,6 +731,7 @@ fun GlassSwitch(
                 indication = null,
                 enabled = enabled,
             ) {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                 if (locked) {
                     onLockedClick?.invoke()
                     scope.launch {
@@ -664,6 +770,18 @@ fun GlassSwitch(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = if (c.isGlass) Color(0xFF101014) else c.onAccent,
+                modifier = Modifier
+                    .size(14.dp)
+                    .graphicsLayer {
+                        alpha = checkAlpha
+                        scaleX = 0.6f + 0.4f * checkAlpha
+                        scaleY = 0.6f + 0.4f * checkAlpha
+                    },
+            )
+            Icon(
                 imageVector = Icons.Rounded.Lock,
                 contentDescription = null,
                 tint = c.textPrimary.copy(alpha = 0.72f),
@@ -687,6 +805,7 @@ fun <T> SegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     val c = LocalGlassColors.current
+    val haptics = LocalHapticFeedback.current
     val selectedIndex = options.indexOfFirst { it.first == selected }
         .coerceAtLeast(0)
         .coerceAtMost((options.size - 1).coerceAtLeast(0))
@@ -698,11 +817,11 @@ fun <T> SegmentedControl(
     val shape = RoundedCornerShape(50)
     val thumbShape = RoundedCornerShape(50)
     val thumbBrush = when {
-        c.isFrosted -> Brush.verticalGradient(listOf(Color.White, Color(0xFFF1F5FD)))
+        c.isFrosted -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.20f)))
         c.isGlass -> Brush.horizontalGradient(listOf(c.accent, c.accentSecondary))
-        else -> Brush.horizontalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFEDEDF2)))
+        else -> Brush.horizontalGradient(listOf(c.accent, c.accentSecondary))
     }
-    val thumbText = if (c.isFrosted) Color(0xFF0F1320) else if (c.isGlass) c.onAccent else Color(0xFF101014)
+    val thumbText = if (c.isFrosted) Color.White else if (c.isGlass) c.onAccent else c.onAccent
     val trackColor = if (c.isGlass) c.surface else Color(0xFF16161B)
 
     BoxWithConstraints(
@@ -760,7 +879,12 @@ fun <T> SegmentedControl(
                             .clickable(
                                 interactionSource = interaction,
                                 indication = null,
-                            ) { onSelect(value) },
+                            ) {
+                                if (value != selected) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                    onSelect(value)
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -1017,6 +1141,7 @@ fun SelectableChip(
     val shape = RoundedCornerShape(50)
     val interaction = remember { MutableInteractionSource() }
     val pressScale = rememberPressScale(interaction, enabled)
+    val haptics = LocalHapticFeedback.current
     val background by animateColorAsState(
         targetValue = if (selected) c.accent.copy(alpha = 0.18f) else c.surface,
         animationSpec = tween(200),
@@ -1046,7 +1171,10 @@ fun SelectableChip(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
-                onClick = onClick,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onClick()
+                },
             )
             .padding(horizontal = 13.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,

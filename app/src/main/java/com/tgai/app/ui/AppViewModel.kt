@@ -12,27 +12,34 @@ import androidx.compose.runtime.setValue
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.tgai.app.ai.AgentPlanner
 import com.tgai.app.ai.AiClient
 import com.tgai.app.ai.AiUsage
+import com.tgai.app.ai.PlannedMessage
 import com.tgai.app.data.AiConfig
 import com.tgai.app.data.AiDefaults
 import com.tgai.app.data.AppPrefs
 import com.tgai.app.data.AppSettings
 import com.tgai.app.data.BotConfig
 import com.tgai.app.data.ConfigCodec
+import com.tgai.app.data.FeedbackNote
 import com.tgai.app.data.PaletteId
 import com.tgai.app.data.StyleMode
 import com.tgai.app.data.tr
 import com.tgai.app.service.BotService
+import com.tgai.app.telegram.AuthState
+import com.tgai.app.telegram.BotLog
 import com.tgai.app.telegram.BotLogic
 import com.tgai.app.telegram.BotRuntime
 import com.tgai.app.telegram.ChatInfo
 import com.tgai.app.telegram.ChatTurn
 import com.tgai.app.telegram.TelegramEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.drinkless.tdlib.TdApi
 import java.io.ByteArrayInputStream
 import java.io.File
 import kotlin.math.max
@@ -58,6 +65,24 @@ sealed interface ModelsState {
     data class Loaded(val models: List<String>, val warning: String? = null) : ModelsState
 }
 
+data class ThreadMessage(
+    val id: Long,
+    val text: String,
+    val isOutgoing: Boolean,
+    val isAi: Boolean,
+    val sender: String,
+    val date: Int,
+)
+
+sealed interface AgentState {
+    data object Idle : AgentState
+    data object Loading : AgentState
+    data class Ready(val plan: List<PlannedMessage>, val unmatched: List<String> = emptyList()) : AgentState
+    data object Sending : AgentState
+    data class Done(val sent: Int, val failed: Int, val unmatched: List<String> = emptyList()) : AgentState
+    data class Error(val message: String) : AgentState
+}
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = AppPrefs.get(app)
 
@@ -77,6 +102,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var sandboxState by mutableStateOf<SandboxState>(SandboxState.Idle)
         private set
     var modelsState by mutableStateOf<ModelsState>(ModelsState.Idle)
+        private set
+    var agentState by mutableStateOf<AgentState>(AgentState.Idle)
         private set
 
     private val lang: String get() = settings.language
@@ -139,6 +166,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         testState = TestState.Idle
         sandboxState = SandboxState.Idle
         modelsState = ModelsState.Idle
+        agentState = AgentState.Idle
         authError = null
         BotRuntime.reload(getApplication())
     }
@@ -376,6 +404,169 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun restudy() {
         BotRuntime.reStudy(getApplication())
+    }
+
+    // ------------------------------------------------------- chat thread & AI fixes
+
+    suspend fun loadThreadMessages(chatId: Long, limit: Int): List<ThreadMessage> =
+        withContext(Dispatchers.IO) {
+            val langNow = settings.language
+            val messages = runCatching { TelegramEngine.getChatHistory(chatId, limit) }.getOrDefault(emptyList())
+            val aiRecords = prefs.loadAiRepliesFor(chatId).associateBy { it.messageId }
+            val out = ArrayList<ThreadMessage>()
+            for (m in messages.sortedBy { it.id }) {
+                val record = aiRecords[m.id]
+                val sender = if (m.isOutgoing) "" else runCatching { TelegramEngine.senderDisplayName(m) }.getOrDefault("")
+                val text = if (record != null && record.text.isNotBlank() && m.isOutgoing) {
+                    record.text
+                } else {
+                    TelegramEngine.displayTextOf(m, langNow)
+                }
+                out.add(
+                    ThreadMessage(
+                        id = m.id,
+                        text = text,
+                        isOutgoing = m.isOutgoing,
+                        isAi = record != null,
+                        sender = sender,
+                        date = m.date,
+                    ),
+                )
+            }
+            out
+        }
+
+    fun editAiMessage(chatId: Long, chatTitle: String, messageId: Long, newText: String, onResult: (Boolean, String?) -> Unit) {
+        val langNow = settings.language
+        viewModelScope.launch {
+            val result = runCatching { TelegramEngine.editMessageText(chatId, messageId, newText) }
+            val obj = result.getOrNull()
+            when {
+                result.isFailure -> onResult(false, result.exceptionOrNull()?.message ?: "error")
+                obj is TdApi.Error -> onResult(false, obj.message)
+                else -> {
+                    prefs.updateAiReplyText(chatId, messageId, newText)
+                    BotLog.ok(tr(langNow, "log_thread_edited", chatTitle))
+                    onResult(true, null)
+                }
+            }
+        }
+    }
+
+    fun deleteAiMessage(chatId: Long, chatTitle: String, messageId: Long, onResult: (Boolean, String?) -> Unit) {
+        val langNow = settings.language
+        viewModelScope.launch {
+            val result = runCatching { TelegramEngine.deleteMessage(chatId, messageId) }
+            val obj = result.getOrNull()
+            when {
+                result.isFailure -> onResult(false, result.exceptionOrNull()?.message ?: "error")
+                obj is TdApi.Error -> onResult(false, obj.message)
+                else -> {
+                    prefs.removeAiReply(chatId, messageId)
+                    BotLog.ok(tr(langNow, "log_thread_deleted", chatTitle))
+                    onResult(true, null)
+                }
+            }
+        }
+    }
+
+    fun saveFeedback(chatId: Long, chatTitle: String, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val current = bot
+        val updated = (current.feedback + FeedbackNote(chatId = chatId, chatTitle = chatTitle, text = clean)).takeLast(200)
+        updateBot(current.copy(feedback = updated))
+    }
+
+    fun removeFeedback(id: String) {
+        updateBot(bot.copy(feedback = bot.feedback.filterNot { it.id == id }))
+    }
+
+    // ------------------------------------------------------------- AI agent
+
+    fun resetAgent() {
+        agentState = AgentState.Idle
+    }
+
+    fun planAgent(instruction: String, toAll: Boolean) {
+        val langNow = settings.language
+        if (instruction.isBlank()) {
+            agentState = AgentState.Error(tr(langNow, "agent_empty_instruction"))
+            return
+        }
+        if (!ai.isConfigured) {
+            agentState = AgentState.Error(tr(langNow, "agent_need_key"))
+            return
+        }
+        if (TelegramEngine.auth.value !is AuthState.Ready) {
+            agentState = AgentState.Error(tr(langNow, "agent_need_login"))
+            return
+        }
+        val contacts = bot.allowedChats
+        if (contacts.isEmpty()) {
+            agentState = AgentState.Error(tr(langNow, "agent_contacts_empty"))
+            return
+        }
+        val cfg = ai
+        agentState = AgentState.Loading
+        viewModelScope.launch {
+            try {
+                val result = AiClient.chat(
+                    config = cfg,
+                    system = AgentPlanner.buildSystemPrompt(langNow),
+                    turns = listOf(ChatTurn("user", AgentPlanner.buildUserPrompt(instruction, contacts, toAll, langNow))),
+                    timeoutMs = 90_000,
+                )
+                val parsed = AgentPlanner.parsePlan(result.text, contacts, toAll, instruction)
+                agentState = if (parsed.messages.isEmpty()) {
+                    AgentState.Error(tr(langNow, "agent_no_plan"))
+                } else {
+                    AgentState.Ready(parsed.messages, parsed.unmatched)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                agentState = AgentState.Error(tr(langNow, "agent_error", t.message ?: "error"))
+            }
+        }
+    }
+
+    fun updateAgentMessage(index: Int, text: String) {
+        val state = agentState as? AgentState.Ready ?: return
+        val updated = state.plan.mapIndexed { i, item -> if (i == index) item.copy(text = text) else item }
+        agentState = state.copy(plan = updated)
+    }
+
+    fun removeAgentMessage(index: Int) {
+        val state = agentState as? AgentState.Ready ?: return
+        agentState = state.copy(plan = state.plan.filterIndexed { i, _ -> i != index })
+    }
+
+    fun sendAgentPlan() {
+        val state = agentState as? AgentState.Ready ?: return
+        if (state.plan.isEmpty()) return
+        val langNow = settings.language
+        val plan = state.plan
+        agentState = AgentState.Sending
+        viewModelScope.launch {
+            var sent = 0
+            var failed = 0
+            for (item in plan) {
+                val text = item.text.trim()
+                if (text.isEmpty()) continue
+                val res = runCatching { TelegramEngine.sendMessage(item.chatId, text) }.getOrNull()
+                if (res is TdApi.Message) {
+                    sent++
+                    prefs.addAiReply(item.chatId, res.id, text)
+                    BotLog.ok(tr(langNow, "log_agent_sent", item.chatTitle, text))
+                } else {
+                    failed++
+                    val err = (res as? TdApi.Error)?.message ?: "error"
+                    BotLog.error(tr(langNow, "log_agent_fail", item.chatTitle, err))
+                }
+            }
+            agentState = AgentState.Done(sent = sent, failed = failed, unmatched = state.unmatched)
+        }
     }
 
     fun startBot() {

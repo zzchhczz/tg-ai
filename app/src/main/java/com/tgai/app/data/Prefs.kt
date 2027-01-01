@@ -86,6 +86,87 @@ class AppPrefs private constructor(context: Context) {
         saveBot(updated)
     }
 
+    // ------------------------------------------------------ AI reply markers
+
+    /** All AI-sent messages grouped by chat, as recorded by the bot runtime and the agent. */
+    @Synchronized
+    fun loadAiReplies(): Map<Long, List<AiReplyRecord>> {
+        val raw = sp.getString(KEY_AI_REPLIES, null) ?: return emptyMap()
+        return runCatching {
+            val root = org.json.JSONObject(raw)
+            val out = HashMap<Long, List<AiReplyRecord>>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val chatId = key.toLongOrNull() ?: continue
+                val arr = root.optJSONArray(key) ?: continue
+                val list = ArrayList<AiReplyRecord>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val messageId = o.optLong("messageId", 0L)
+                    if (messageId == 0L) continue
+                    list.add(
+                        AiReplyRecord(
+                            chatId = chatId,
+                            messageId = messageId,
+                            text = o.optString("text", ""),
+                            createdAt = o.optLong("createdAt", 0L),
+                        ),
+                    )
+                }
+                out[chatId] = list
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
+
+    @Synchronized
+    fun loadAiRepliesFor(chatId: Long): List<AiReplyRecord> = loadAiReplies()[chatId].orEmpty()
+
+    private fun saveAiReplies(map: Map<Long, List<AiReplyRecord>>) {
+        val root = org.json.JSONObject()
+        for ((chatId, list) in map) {
+            val arr = org.json.JSONArray()
+            list.takeLast(300).forEach { r ->
+                arr.put(
+                    org.json.JSONObject()
+                        .put("messageId", r.messageId)
+                        .put("text", r.text)
+                        .put("createdAt", r.createdAt),
+                )
+            }
+            if (arr.length() > 0) root.put(chatId.toString(), arr)
+        }
+        sp.edit().putString(KEY_AI_REPLIES, root.toString()).apply()
+        bump()
+    }
+
+    @Synchronized
+    fun addAiReply(chatId: Long, messageId: Long, text: String) {
+        if (messageId == 0L) return
+        val map = HashMap(loadAiReplies())
+        val list = map[chatId].orEmpty().filterNot { it.messageId == messageId }.toMutableList()
+        list.add(AiReplyRecord(chatId = chatId, messageId = messageId, text = text))
+        map[chatId] = list.takeLast(300)
+        saveAiReplies(map)
+    }
+
+    @Synchronized
+    fun updateAiReplyText(chatId: Long, messageId: Long, text: String) {
+        val map = HashMap(loadAiReplies())
+        val list = map[chatId]?.map { if (it.messageId == messageId) it.copy(text = text) else it } ?: return
+        map[chatId] = list
+        saveAiReplies(map)
+    }
+
+    @Synchronized
+    fun removeAiReply(chatId: Long, messageId: Long) {
+        val map = HashMap(loadAiReplies())
+        val list = map[chatId]?.filterNot { it.messageId == messageId } ?: return
+        if (list.isEmpty()) map.remove(chatId) else map[chatId] = list
+        saveAiReplies(map)
+    }
+
     @Synchronized
     fun resetAllKeepingLogin() {
         sp.edit()
@@ -101,6 +182,7 @@ class AppPrefs private constructor(context: Context) {
 
     companion object {
         private const val KEY_SETTINGS = "settings_v1"
+        private const val KEY_AI_REPLIES = "ai_replies_v1"
         private const val KEY_AI = "ai_v1"
         private const val KEY_BOT = "bot_v1"
 

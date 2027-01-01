@@ -1,5 +1,7 @@
 package com.tgai.app.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -50,7 +53,10 @@ fun ModelPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val ai = vm.ai
     val state = vm.modelsState
     var query by remember { mutableStateOf("") }
-
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        enter.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 380f))
+    }
     LaunchedEffect(Unit) {
         vm.clearModelsState()
         vm.fetchModels()
@@ -66,6 +72,11 @@ fun ModelPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
+                    .graphicsLayer {
+                        alpha = enter.value
+                        scaleX = 0.94f + 0.06f * enter.value
+                        scaleY = 0.94f + 0.06f * enter.value
+                    }
                     .padding(horizontal = 18.dp),
             ) {
                 Spacer(Modifier.height(8.dp))
@@ -154,22 +165,14 @@ fun ModelPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                     }
                                     val presets = AiDefaults.modelPresets(ai.provider)
                                     items(presets, key = { "p_$it" }) { model ->
-                                        ModelRow(model = model, selected = model == ai.model) {
+                                        ModelRow(model = model, selected = model == ai.model, modifier = Modifier.animateItem()) {
                                             vm.updateAi(ai.copy(model = model))
                                             onDismiss()
                                         }
                                     }
-                                    item {
-                                        Text(
-                                            text = t("ai_model_fetching").let { "—" },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = c.textTertiary,
-                                            modifier = Modifier.padding(4.dp),
-                                        )
-                                    }
                                 }
                                 items(filtered, key = { "m_$it" }) { model ->
-                                    ModelRow(model = model, selected = model == ai.model) {
+                                    ModelRow(model = model, selected = model == ai.model, modifier = Modifier.animateItem()) {
                                         vm.updateAi(ai.copy(model = model))
                                         onDismiss()
                                     }
@@ -187,13 +190,14 @@ fun ModelPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
 private fun ModelRow(
     model: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     subtitle: String? = null,
     highlighted: Boolean = false,
     onClick: () -> Unit,
 ) {
     val c = LocalGlassColors.current
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(

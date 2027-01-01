@@ -497,35 +497,41 @@ fun LiquidGlassPreview(modifier: Modifier = Modifier) {
 @Composable
 fun FrostedGlassPreview(modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier.background(Brush.linearGradient(listOf(Color(0xFFF6F8FE), Color(0xFFD7E2F5)))),
+        modifier = modifier.background(Brush.linearGradient(listOf(Color(0xFF13203A), Color(0xFF0A1120)))),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val c1 = Offset(size.width * 0.85f, size.height * 0.1f)
+            val c1 = Offset(size.width * 0.82f, size.height * 0.12f)
             drawCircle(
-                brush = Brush.radialGradient(listOf(Color(0x99BFD3FF), Color.Transparent), center = c1, radius = size.width * 0.55f),
-                radius = size.width * 0.55f,
+                brush = Brush.radialGradient(listOf(Color(0x99BFD9FF), Color.Transparent), center = c1, radius = size.width * 0.6f),
+                radius = size.width * 0.6f,
                 center = c1,
             )
-            val c2 = Offset(size.width * 0.1f, size.height * 0.95f)
+            val c2 = Offset(size.width * 0.12f, size.height * 0.95f)
             drawCircle(
-                brush = Brush.radialGradient(listOf(Color(0x88D9C6FF), Color.Transparent), center = c2, radius = size.width * 0.5f),
+                brush = Brush.radialGradient(listOf(Color(0x887DD3FC), Color.Transparent), center = c2, radius = size.width * 0.5f),
                 radius = size.width * 0.5f,
                 center = c2,
             )
+            // frost crystals
+            for (i in 0 until 26) {
+                val x = ((i * 37 + 11) % 100) / 100f * size.width
+                val y = ((i * 53 + 7) % 100) / 100f * size.height
+                drawCircle(Color.White.copy(alpha = 0.20f), radius = 1.1f, center = Offset(x, y))
+            }
         }
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(9.dp)
                 .clip(RoundedCornerShape(13.dp))
-                .background(Color.White.copy(alpha = 0.62f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.95f), RoundedCornerShape(13.dp))
+                .background(Color.White.copy(alpha = 0.22f))
+                .border(0.8.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(13.dp))
                 .padding(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "TG",
-                    color = Color(0xFF0F1320),
+                    color = Color(0xFFF8FAFF),
                     fontFamily = FontFamily.SansSerif,
                     fontWeight = FontWeight.Medium,
                     fontSize = 17.sp,
@@ -535,7 +541,7 @@ fun FrostedGlassPreview(modifier: Modifier = Modifier) {
                     modifier = Modifier
                         .size(14.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF3B82F6).copy(alpha = 0.85f)),
+                        .background(Color.White.copy(alpha = 0.72f)),
                 )
             }
             Spacer(Modifier.weight(1f))
@@ -546,7 +552,7 @@ fun FrostedGlassPreview(modifier: Modifier = Modifier) {
                             .weight(1f)
                             .height(9.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF0F1320).copy(alpha = 0.07f + 0.04f * i)),
+                            .background(Color.White.copy(alpha = 0.24f + 0.10f * i)),
                     )
                 }
             }

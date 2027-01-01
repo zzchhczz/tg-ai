@@ -109,6 +109,31 @@ object AiDefaults {
         )
     }
 
+    /** Default model used for image generation (when enabled). */
+    fun imageModel(provider: AiProvider): String = when (provider) {
+        AiProvider.OPENROUTER -> "google/gemini-2.5-flash-image"
+        AiProvider.OPENAI -> "gpt-image-1"
+        AiProvider.GEMINI -> "gemini-2.5-flash-image"
+    }
+
+    fun imageModelPresets(provider: AiProvider): List<String> = when (provider) {
+        AiProvider.OPENROUTER -> listOf(
+            "google/gemini-2.5-flash-image",
+            "google/gemini-2.5-flash-image-preview",
+            "openai/gpt-image-1",
+        )
+        AiProvider.OPENAI -> listOf(
+            "gpt-image-1",
+            "dall-e-3",
+            "dall-e-2",
+        )
+        AiProvider.GEMINI -> listOf(
+            "gemini-2.5-flash-image",
+            "gemini-2.5-flash-image-preview",
+            "gemini-2.0-flash-preview-image-generation",
+        )
+    }
+
     /** One-tap base URL presets for the "OpenAI-compatible" provider. */
     val openAiCompatiblePresets: List<EndpointPreset> = listOf(
         EndpointPreset("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
@@ -146,6 +171,8 @@ data class AiConfig(
     val followLinks: Boolean = false,
     val linkMaxChars: Int = 3000,
     val historyLimit: Int = 12,
+    val imageGenEnabled: Boolean = false,
+    val imageModel: String = "",
 ) {
     val isConfigured: Boolean
         get() = apiKey.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank()
@@ -166,7 +193,8 @@ data class AiConfig(
             reasoning = if (reasoning in AiDefaults.reasoningLevels) reasoning else "off",
             maxImageBytesMb = maxImageBytesMb.coerceIn(1, 10),
             linkMaxChars = linkMaxChars.coerceIn(300, 8000),
-            historyLimit = historyLimit.coerceIn(2, 40),
+            historyLimit = historyLimit.coerceIn(2, 1000),
+            imageModel = imageModel.trim(),
         )
     }
 }
@@ -179,6 +207,44 @@ data class ChatRef(
 ) {
     val isGroup: Boolean get() = kind.isGroup
 }
+
+/**
+ * A personal instruction for a specific chat or for a person found by name.
+ * [mode] = "chat" (bound to a chat id) or "name" (smart recognition by name / @username).
+ * [scope] = "all" | "private" | "group".
+ */
+@Immutable
+data class PersonalRule(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val mode: String = "chat",
+    val chatId: Long = 0L,
+    val name: String = "",
+    val instruction: String = "",
+    val scope: String = "all",
+    val enabled: Boolean = true,
+) {
+    val isNameMode: Boolean get() = mode == "name"
+    val title: String get() = if (isNameMode) name.ifBlank { "?" } else chatId.toString()
+}
+
+/** A correction written from the chat thread: "don't reply like that, do it this way". */
+@Immutable
+data class FeedbackNote(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val chatId: Long = 0L,
+    val chatTitle: String = "",
+    val text: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+/** A message sent by AI (auto-reply or agent), stored to mark it in the chat thread. */
+@Immutable
+data class AiReplyRecord(
+    val chatId: Long,
+    val messageId: Long,
+    val text: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)
 
 @Immutable
 data class BotConfig(
@@ -217,9 +283,19 @@ data class BotConfig(
     val verbose: Boolean = false,
     val apiIdOverride: Int = 0,
     val apiHashOverride: String = "",
+    val personalRules: List<PersonalRule> = emptyList(),
+    val feedback: List<FeedbackNote> = emptyList(),
     /** Desired running state — restored after reboot. */
     val botRunning: Boolean = false,
 ) {
+    /** All chats the user allowed, without duplicates: private first, then groups. */
+    val allowedChats: List<ChatRef>
+        get() {
+            val seen = LinkedHashMap<Long, ChatRef>()
+            privateChats.forEach { seen.putIfAbsent(it.id, it) }
+            groups.forEach { seen.putIfAbsent(it.id, it) }
+            return seen.values.toList()
+        }
     val skipKeywordList: List<String>
         get() = skipKeywords.split(',', '\n', ';')
             .map { it.trim().lowercase() }
@@ -228,18 +304,18 @@ data class BotConfig(
     fun normalized(): BotConfig = copy(
         groupReplyChance = groupReplyChance.coerceIn(0f, 1f),
         groupCooldownSec = groupCooldownSec.coerceIn(0, 3600),
-        studyLast = studyLast.coerceIn(10, 300),
-        maxPeople = maxPeople.coerceIn(0, 200),
-        styleSamples = styleSamples.coerceIn(0, 200),
-        othersSamples = othersSamples.coerceIn(0, 100),
-        delayMinSec = delayMinSec.coerceIn(0, 3600),
-        delayMaxSec = delayMaxSec.coerceIn(0, 3600),
-        typingMinCps = typingMinCps.coerceIn(0.5f, 30f),
-        typingMaxCps = typingMaxCps.coerceIn(0.5f, 30f),
-        maxTypingSec = maxTypingSec.coerceIn(5, 600),
-        minGapSec = minGapSec.coerceIn(0, 600),
-        maxPerHour = maxPerHour.coerceIn(0, 200),
-        maxReplyChars = maxReplyChars.coerceIn(50, 4096),
+        studyLast = studyLast.coerceIn(5, 1000),
+        maxPeople = maxPeople.coerceIn(0, 1000),
+        styleSamples = styleSamples.coerceIn(0, 1000),
+        othersSamples = othersSamples.coerceIn(0, 1000),
+        delayMinSec = delayMinSec.coerceIn(0, 1000),
+        delayMaxSec = delayMaxSec.coerceIn(0, 1000),
+        typingMinCps = typingMinCps.coerceIn(0.5f, 60f),
+        typingMaxCps = typingMaxCps.coerceIn(0.5f, 60f),
+        maxTypingSec = maxTypingSec.coerceIn(3, 1000),
+        minGapSec = minGapSec.coerceIn(0, 1000),
+        maxPerHour = maxPerHour.coerceIn(0, 1000),
+        maxReplyChars = maxReplyChars.coerceIn(50, 8000),
         replyLanguage = if (replyLanguage in listOf("auto", "ru", "en")) replyLanguage else "auto",
     )
 }
@@ -256,6 +332,7 @@ data class AppSettings(
     val glassDepth: Float = 0.5f,
     val backgroundImagePath: String? = null,
     val backgroundDim: Float = 0.52f,
+    val backgroundBlur: Float = 0f,
     val animations: Boolean = true,
     val onboarded: Boolean = false,
 )

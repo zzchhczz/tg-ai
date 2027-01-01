@@ -1,5 +1,16 @@
 package com.tgai.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -74,6 +86,12 @@ fun AiScreen(vm: AppViewModel) {
     val selectedPreset = remember(bot.systemPrompt, lang) { detectPreset(bot.systemPrompt, lang) }
     val testState = vm.testState
     val sandboxState = vm.sandboxState
+    val advancedRotation by animateFloatAsState(
+        targetValue = if (showAdvanced) 90f else 0f,
+        animationSpec = tween(240),
+        label = "advancedChevron",
+    )
+    val effectiveImageModel = ai.imageModel.trim().ifBlank { AiDefaults.imageModel(ai.provider) }
 
     Column(
         modifier = Modifier
@@ -85,6 +103,7 @@ fun AiScreen(vm: AppViewModel) {
         MainHeader(title = t("nav_ai"), subtitle = t("ai_header_sub"))
         Spacer(Modifier.height(10.dp))
 
+        Reveal(index = 0) {
         // ---------------------------------------------------------- provider
         SectionLabel(text = t("ai_provider"))
         SegmentedControl(
@@ -101,6 +120,7 @@ fun AiScreen(vm: AppViewModel) {
                             provider = p,
                             baseUrl = AiDefaults.baseUrl(p),
                             model = AiDefaults.model(p),
+                            imageModel = "",
                         ),
                     )
                 }
@@ -217,20 +237,31 @@ fun AiScreen(vm: AppViewModel) {
                 enabled = ai.isConfigured && testState !is TestState.Loading,
                 compact = true,
             )
-            when (testState) {
-                is TestState.Ok -> {
-                    Spacer(Modifier.height(6.dp))
-                    InfoNote(text = t("ai_test_ok", testState.reply.take(60)), tint = c.success)
+            AnimatedContent(
+                targetState = testState,
+                transitionSpec = {
+                    (fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 4 }) togetherWith
+                        (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 5 })
+                },
+                label = "aiTestState",
+            ) { st ->
+                when (st) {
+                    is TestState.Ok -> Column {
+                        Spacer(Modifier.height(6.dp))
+                        InfoNote(text = t("ai_test_ok", st.reply.take(60)), tint = c.success)
+                    }
+                    is TestState.Fail -> Column {
+                        Spacer(Modifier.height(6.dp))
+                        InfoNote(text = t("ai_test_fail", st.message), tint = c.danger)
+                    }
+                    else -> Unit
                 }
-                is TestState.Fail -> {
-                    Spacer(Modifier.height(6.dp))
-                    InfoNote(text = t("ai_test_fail", testState.message), tint = c.danger)
-                }
-                else -> Unit
             }
         }
         Spacer(Modifier.height(16.dp))
+        }
 
+        Reveal(index = 1) {
         // -------------------------------------------------------- generation
         SectionLabel(text = t("ai_gen_section"))
         GlassCard(
@@ -251,15 +282,15 @@ fun AiScreen(vm: AppViewModel) {
                 title = t("ai_max_tokens"),
                 desc = t("ai_max_tokens_desc"),
                 value = ai.maxTokens,
-                range = 50..2000,
-                step = 25,
+                range = 32..4096,
+                step = 32,
                 onChange = { vm.updateAi(ai.copy(maxTokens = it)) },
             )
             SettingIntSlider(
                 title = t("ai_history_limit"),
                 desc = t("ai_history_limit_desc"),
                 value = ai.historyLimit,
-                range = 2..40,
+                range = 2..1000,
                 step = 2,
                 onChange = { vm.updateAi(ai.copy(historyLimit = it)) },
             )
@@ -312,10 +343,17 @@ fun AiScreen(vm: AppViewModel) {
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
                     tint = c.accent,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { rotationZ = advancedRotation },
                 )
             }
-            if (showAdvanced) {
+            AnimatedVisibility(
+                visible = showAdvanced,
+                enter = fadeIn(tween(220)) + expandVertically(tween(260)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(200)),
+            ) {
+                Column {
                 SettingSlider(
                     title = t("ai_top_p"),
                     value = ai.topP,
@@ -327,7 +365,7 @@ fun AiScreen(vm: AppViewModel) {
                 SettingIntSlider(
                     title = t("ai_top_k"),
                     value = ai.topK,
-                    range = 0..100,
+                    range = 0..200,
                     step = 5,
                     onChange = { vm.updateAi(ai.copy(topK = it)) },
                 )
@@ -367,10 +405,13 @@ fun AiScreen(vm: AppViewModel) {
                 if (ai.provider != AiProvider.OPENROUTER) {
                     InfoNote(text = t("ai_openrouter_only"), tint = c.textTertiary)
                 }
+                }
             }
         }
         Spacer(Modifier.height(16.dp))
+        }
 
+        Reveal(index = 2) {
         // ------------------------------------------------------ media & links
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
@@ -405,14 +446,54 @@ fun AiScreen(vm: AppViewModel) {
                     title = t("ai_link_chars"),
                     desc = t("ai_link_chars_desc"),
                     value = ai.linkMaxChars,
-                    range = 500..6000,
+                    range = 300..8000,
                     step = 250,
                     onChange = { vm.updateAi(ai.copy(linkMaxChars = it)) },
                 )
             }
+            SettingSwitchRow(
+                title = t("ai_image_gen"),
+                desc = t("ai_image_gen_desc"),
+                checked = ai.imageGenEnabled,
+                onCheckedChange = { vm.updateAi(ai.copy(imageGenEnabled = it)) },
+            )
+            AnimatedVisibility(
+                visible = ai.imageGenEnabled,
+                enter = fadeIn(tween(220)) + expandVertically(tween(260)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(200)),
+            ) {
+                Column {
+                    GlassTextField(
+                        value = ai.imageModel,
+                        onValueChange = { vm.updateAi(ai.copy(imageModel = it)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = t("ai_image_model"),
+                        placeholder = t("ai_image_model_placeholder", AiDefaults.imageModel(ai.provider)),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    InfoNote(text = t("ai_image_model_desc", AiDefaults.imageModel(ai.provider)))
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AiDefaults.imageModelPresets(ai.provider).forEach { preset ->
+                            SelectableChip(
+                                text = preset,
+                                selected = effectiveImageModel == preset,
+                                onClick = { vm.updateAi(ai.copy(imageModel = preset)) },
+                            )
+                        }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
+        }
 
+        Reveal(index = 3) {
         // ------------------------------------------------- persona and result
         SectionLabel(text = t("ai_persona_section"))
         GlassCard(
@@ -497,13 +578,15 @@ fun AiScreen(vm: AppViewModel) {
                 title = t("ai_max_reply_chars"),
                 desc = t("ai_max_reply_chars_desc"),
                 value = bot.maxReplyChars,
-                range = 200..4000,
+                range = 200..8000,
                 step = 100,
                 onChange = { vm.updateBot(bot.copy(maxReplyChars = it)) },
             )
         }
         Spacer(Modifier.height(16.dp))
+        }
 
+        Reveal(index = 4) {
         // ------------------------------------------------------------- sandbox
         SectionLabel(text = t("ai_test_section"))
         GlassCard(
@@ -594,6 +677,8 @@ fun AiScreen(vm: AppViewModel) {
                 else -> Unit
             }
         }
+        }
+
         Spacer(Modifier.height(8.dp))
         InfoNote(text = t("ai_autosave"))
         Spacer(Modifier.height(24.dp))

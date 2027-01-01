@@ -50,8 +50,8 @@ class ConfigTest {
     fun guideHasEightPagesInBothLanguages() {
         val ru = guidePages("ru")
         val en = guidePages("en")
-        assertEquals(8, ru.size)
-        assertEquals(8, en.size)
+        assertEquals(9, ru.size)
+        assertEquals(9, en.size)
         for (i in ru.indices) {
             assertTrue(ru[i].title.isNotBlank())
             assertTrue(en[i].title.isNotBlank())
@@ -93,6 +93,7 @@ class ConfigTest {
             glassDepth = 0.8f,
             backgroundImagePath = "/tmp/bg.jpg",
             backgroundDim = 0.4f,
+            backgroundBlur = 22f,
             animations = false,
             onboarded = true,
         )
@@ -113,6 +114,8 @@ class ConfigTest {
             maxTokens = 5,
             reasoning = "weird",
             historyLimit = 100,
+            imageGenEnabled = true,
+            imageModel = " gpt-image-1 ",
         ).normalized()
         assertEquals("https://generativelanguage.googleapis.com/v1beta", ai.baseUrl)
         assertEquals("gemini-2.5-flash", ai.model)
@@ -120,7 +123,9 @@ class ConfigTest {
         assertEquals(2f, ai.temperature)
         assertEquals(16, ai.maxTokens)
         assertEquals("off", ai.reasoning)
-        assertEquals(40, ai.historyLimit)
+        assertEquals(100, ai.historyLimit)
+        assertEquals(true, ai.imageGenEnabled)
+        assertEquals("gpt-image-1", ai.imageModel)
         val parsed = ConfigCodec.aiFromJson(ConfigCodec.aiToJson(ai).toString())
         assertEquals(ai, parsed)
     }
@@ -146,6 +151,32 @@ class ConfigTest {
             skipKeywords = "деньги, карт",
             apiIdOverride = 2040,
             apiHashOverride = "abc",
+            personalRules = listOf(
+                com.tgai.app.data.PersonalRule(
+                    id = "r1",
+                    mode = "name",
+                    name = "Аня",
+                    instruction = "отвечай коротко",
+                    scope = "group",
+                    enabled = true,
+                ),
+                com.tgai.app.data.PersonalRule(
+                    id = "r2",
+                    mode = "chat",
+                    chatId = 123,
+                    instruction = "без шуток",
+                    scope = "all",
+                ),
+            ),
+            feedback = listOf(
+                com.tgai.app.data.FeedbackNote(
+                    id = "f1",
+                    chatId = 123,
+                    chatTitle = "Аня",
+                    text = "не пиши так длинно",
+                    createdAt = 5L,
+                ),
+            ),
         ).normalized()
         val parsed = ConfigCodec.botFromJson(ConfigCodec.botToJson(bot).toString())
         assertEquals(bot, parsed)
@@ -167,9 +198,9 @@ class ConfigTest {
         ).normalized()
         assertEquals(1f, weird.groupReplyChance)
         assertEquals(0, weird.groupCooldownSec)
-        assertEquals(10, weird.studyLast)
+        assertEquals(5, weird.studyLast)
         assertEquals(0, weird.delayMinSec)
-        assertEquals(200, weird.maxPerHour)
+        assertEquals(999, weird.maxPerHour)
         assertEquals("auto", weird.replyLanguage)
         assertEquals(50, weird.maxReplyChars)
     }

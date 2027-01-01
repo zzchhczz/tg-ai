@@ -1,6 +1,7 @@
 package com.tgai.app.telegram
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.Log
 import com.tgai.app.data.AppPrefs
@@ -217,7 +218,7 @@ object TelegramEngine {
             "ru",
             Build.MODEL ?: "Android",
             "Android ${Build.VERSION.RELEASE}",
-            "TG AI 1.0.0",
+            "TG AI 1.1.0",
         )
         client?.send(params) { result ->
             if (result is TdApi.Error) {
@@ -406,9 +407,67 @@ object TelegramEngine {
         return chatInfoOf(chat)
     }
 
+    /** Fetches up to [limit] recent messages (newest first), paginating through TDLib pages of 100. */
     suspend fun getChatHistory(chatId: Long, limit: Int): List<TdApi.Message> {
-        val res = request(TdApi.GetChatHistory(chatId, 0, 0, limit.coerceIn(1, 300), false))
-        return (res as? TdApi.Messages)?.messages?.toList() ?: emptyList()
+        val target = limit.coerceIn(1, 2000)
+        val found = LinkedHashMap<Long, TdApi.Message>()
+        var fromId = 0L
+        var guard = 0
+        while (found.size < target && guard < 40) {
+            guard++
+            val remaining = (target - found.size).coerceAtMost(100)
+            val res = request(TdApi.GetChatHistory(chatId, fromId, 0, remaining, false))
+            val batch = (res as? TdApi.Messages)?.messages?.toList() ?: break
+            if (batch.isEmpty()) break
+            var added = 0
+            for (m in batch) {
+                if (!found.containsKey(m.id)) {
+                    found[m.id] = m
+                    added++
+                }
+            }
+            val oldest = batch.minOfOrNull { it.id } ?: break
+            if (oldest == 0L || oldest == fromId) break
+            fromId = oldest
+            if (added == 0 || batch.size < remaining) break
+        }
+        return found.values.sortedByDescending { it.id }
+    }
+
+    /** Plain text of a message (text or caption); empty for media without a caption. */
+    fun textOf(message: TdApi.Message): String = when (val c = message.content) {
+        is TdApi.MessageText -> c.text?.text ?: ""
+        is TdApi.MessagePhoto -> c.caption?.text ?: ""
+        is TdApi.MessageDocument -> c.caption?.text ?: ""
+        else -> ""
+    }
+
+    /** Text for the chat thread UI, with a readable placeholder for media. */
+    fun displayTextOf(message: TdApi.Message, lang: String): String {
+        val text = textOf(message).trim()
+        if (text.isNotEmpty()) return text
+        return when (message.content) {
+            is TdApi.MessagePhoto -> if (lang == "en") "[photo]" else "[фото]"
+            is TdApi.MessageDocument -> {
+                val name = (message.content as TdApi.MessageDocument).document?.fileName.orEmpty()
+                if (name.isNotBlank()) "[${if (lang == "en") "file" else "файл"}: $name]" else if (lang == "en") "[file]" else "[файл]"
+            }
+            is TdApi.MessageSticker -> if (lang == "en") "[sticker]" else "[стикер]"
+            is TdApi.MessageVoiceNote -> if (lang == "en") "[voice]" else "[голосовое]"
+            is TdApi.MessageVideo -> if (lang == "en") "[video]" else "[видео]"
+            else -> if (lang == "en") "[service message]" else "[служебное сообщение]"
+        }
+    }
+
+    suspend fun senderDisplayName(message: TdApi.Message): String {
+        return when (val s = message.senderId) {
+            is TdApi.MessageSenderUser -> {
+                val u = getUser(s.userId)
+                if (u != null) userDisplayName(u) else "id${s.userId}"
+            }
+            is TdApi.MessageSenderChat -> getChat(s.chatId)?.title ?: "chat${s.chatId}"
+            else -> "?"
+        }
     }
 
     // ---------------------------------------------------------------- sending
@@ -420,6 +479,33 @@ object TelegramEngine {
 
     suspend fun sendTyping(chatId: Long) {
         request(TdApi.SendChatAction(chatId, null, "", TdApi.ChatActionTyping()))
+    }
+
+    /** Sends a generated picture as a photo message with an optional caption. */
+    suspend fun sendPhotoMessage(chatId: Long, filePath: String, caption: String): TdApi.Object {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(filePath, bounds)
+        val width = bounds.outWidth.coerceAtLeast(1)
+        val height = bounds.outHeight.coerceAtLeast(1)
+        val inputFile = TdApi.InputFileLocal(filePath)
+        val inputPhoto = TdApi.InputPhoto(inputFile, null, null, IntArray(0), width, height)
+        val content = TdApi.InputMessagePhoto(
+            inputPhoto,
+            TdApi.FormattedText(caption, emptyArray()),
+            false,
+            null,
+            false,
+        )
+        return request(TdApi.SendMessage(chatId, null, null, null, null, content))
+    }
+
+    suspend fun editMessageText(chatId: Long, messageId: Long, newText: String): TdApi.Object {
+        val content = TdApi.InputMessageText(TdApi.FormattedText(newText, emptyArray()), null, false)
+        return request(TdApi.EditMessageText(chatId, messageId, null, content))
+    }
+
+    suspend fun deleteMessage(chatId: Long, messageId: Long): TdApi.Object {
+        return request(TdApi.DeleteMessages(chatId, longArrayOf(messageId), true))
     }
 
     // ---------------------------------------------------------------- pictures

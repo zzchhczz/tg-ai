@@ -82,7 +82,7 @@ fun LogScreen(onBack: () -> Unit) {
                     contentPadding = PaddingValues(bottom = 20.dp),
                 ) {
                     items(entries, key = { it.time.toString() + it.text.hashCode() + it.level.name }) { entry ->
-                        LogRow(entry = entry)
+                        LogRow(entry = entry, modifier = Modifier.animateItem())
                     }
                 }
             }
@@ -91,7 +91,7 @@ fun LogScreen(onBack: () -> Unit) {
 }
 
 @Composable
-fun LogRow(entry: LogEntry) {
+fun LogRow(entry: LogEntry, modifier: Modifier = Modifier) {
     val c = LocalGlassColors.current
     val time = remember(entry.time) {
         runCatching { SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(entry.time)) }.getOrDefault("")
@@ -111,7 +111,7 @@ fun LogRow(entry: LogEntry) {
         else -> "INFO"
     }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(c.surface.copy(alpha = if (c.isLight) 0.45f else 0.55f))

@@ -19,6 +19,7 @@ object ConfigCodec {
         .put("glassDepth", s.glassDepth.toDouble())
         .put("backgroundImagePath", s.backgroundImagePath ?: JSONObject.NULL)
         .put("backgroundDim", s.backgroundDim.toDouble())
+        .put("backgroundBlur", s.backgroundBlur.toDouble())
         .put("animations", s.animations)
         .put("onboarded", s.onboarded)
 
@@ -38,6 +39,7 @@ object ConfigCodec {
                 glassDepth = o.optDouble("glassDepth", d.glassDepth.toDouble()).toFloat().coerceIn(0f, 1f),
                 backgroundImagePath = o.optString("backgroundImagePath", "").takeIf { it.isNotBlank() },
                 backgroundDim = o.optDouble("backgroundDim", d.backgroundDim.toDouble()).toFloat().coerceIn(0.15f, 0.85f),
+                backgroundBlur = o.optDouble("backgroundBlur", d.backgroundBlur.toDouble()).toFloat().coerceIn(0f, 40f),
                 animations = o.optBoolean("animations", d.animations),
                 onboarded = o.optBoolean("onboarded", false),
             )
@@ -65,6 +67,8 @@ object ConfigCodec {
         .put("followLinks", a.followLinks)
         .put("linkMaxChars", a.linkMaxChars)
         .put("historyLimit", a.historyLimit)
+        .put("imageGenEnabled", a.imageGenEnabled)
+        .put("imageModel", a.imageModel)
 
     fun aiFromJson(raw: String?): AiConfig? {
         if (raw.isNullOrBlank()) return null
@@ -91,6 +95,8 @@ object ConfigCodec {
                 followLinks = o.optBoolean("followLinks", d.followLinks),
                 linkMaxChars = o.optInt("linkMaxChars", d.linkMaxChars),
                 historyLimit = o.optInt("historyLimit", d.historyLimit),
+                imageGenEnabled = o.optBoolean("imageGenEnabled", d.imageGenEnabled),
+                imageModel = o.optString("imageModel", ""),
             ).normalized()
         }.getOrNull()
     }
@@ -128,6 +134,82 @@ object ConfigCodec {
         return out
     }
 
+    private fun personalRulesToJson(list: List<PersonalRule>): JSONArray {
+        val arr = JSONArray()
+        list.forEach { r ->
+            arr.put(
+                JSONObject()
+                    .put("id", r.id)
+                    .put("mode", r.mode)
+                    .put("chatId", r.chatId)
+                    .put("name", r.name)
+                    .put("instruction", r.instruction)
+                    .put("scope", r.scope)
+                    .put("enabled", r.enabled),
+            )
+        }
+        return arr
+    }
+
+    private fun personalRulesFromJson(arr: JSONArray?): List<PersonalRule> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<PersonalRule>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val instruction = o.optString("instruction", "")
+            if (instruction.isBlank()) continue
+            val mode = if (o.optString("mode", "chat") == "name") "name" else "chat"
+            val scope = o.optString("scope", "all").let { if (it in listOf("all", "private", "group")) it else "all" }
+            out.add(
+                PersonalRule(
+                    id = o.optString("id", "").ifBlank { java.util.UUID.randomUUID().toString() },
+                    mode = mode,
+                    chatId = o.optLong("chatId", 0L),
+                    name = o.optString("name", ""),
+                    instruction = instruction.trim(),
+                    scope = scope,
+                    enabled = o.optBoolean("enabled", true),
+                ),
+            )
+        }
+        return out
+    }
+
+    private fun feedbackToJson(list: List<FeedbackNote>): JSONArray {
+        val arr = JSONArray()
+        list.forEach { f ->
+            arr.put(
+                JSONObject()
+                    .put("id", f.id)
+                    .put("chatId", f.chatId)
+                    .put("chatTitle", f.chatTitle)
+                    .put("text", f.text)
+                    .put("createdAt", f.createdAt),
+            )
+        }
+        return arr
+    }
+
+    private fun feedbackFromJson(arr: JSONArray?): List<FeedbackNote> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<FeedbackNote>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val text = o.optString("text", "")
+            if (text.isBlank()) continue
+            out.add(
+                FeedbackNote(
+                    id = o.optString("id", "").ifBlank { java.util.UUID.randomUUID().toString() },
+                    chatId = o.optLong("chatId", 0L),
+                    chatTitle = o.optString("chatTitle", ""),
+                    text = text.trim(),
+                    createdAt = o.optLong("createdAt", 0L),
+                ),
+            )
+        }
+        return out
+    }
+
     fun botToJson(b: BotConfig): JSONObject = JSONObject()
         .put("privateAll", b.privateAll)
         .put("privateChats", chatsToJson(b.privateChats))
@@ -158,6 +240,8 @@ object ConfigCodec {
         .put("verbose", b.verbose)
         .put("apiIdOverride", b.apiIdOverride)
         .put("apiHashOverride", b.apiHashOverride)
+        .put("personalRules", personalRulesToJson(b.personalRules))
+        .put("feedback", feedbackToJson(b.feedback))
         .put("botRunning", b.botRunning)
 
     fun botFromJson(raw: String?): BotConfig? {
@@ -195,6 +279,8 @@ object ConfigCodec {
                 verbose = o.optBoolean("verbose", d.verbose),
                 apiIdOverride = o.optInt("apiIdOverride", d.apiIdOverride),
                 apiHashOverride = o.optString("apiHashOverride", d.apiHashOverride),
+                personalRules = personalRulesFromJson(o.optJSONArray("personalRules")),
+                feedback = feedbackFromJson(o.optJSONArray("feedback")),
                 botRunning = o.optBoolean("botRunning", d.botRunning),
             ).normalized()
         }.getOrNull()

@@ -125,6 +125,7 @@ fun BotScreen(
         )
         Spacer(Modifier.height(14.dp))
 
+        Reveal(index = 0) {
         // ---------------------------------------------------------- account
         if (ready != null) {
             GlassCard(
@@ -230,7 +231,9 @@ fun BotScreen(
             }
         }
         Spacer(Modifier.height(12.dp))
+        }
 
+        Reveal(index = 1) {
         // ---------------------------------------------------------- hero
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
@@ -343,7 +346,9 @@ fun BotScreen(
             }
         }
         Spacer(Modifier.height(14.dp))
+        }
 
+        Reveal(index = 2) {
         // ---------------------------------------------------------- setup
         if (!allDone) {
             SectionLabel(text = t("bot_setup_title"))
@@ -371,7 +376,9 @@ fun BotScreen(
             }
             Spacer(Modifier.height(12.dp))
         }
+        }
 
+        Reveal(index = 3) {
         // ---------------------------------------------------------- permissions
         SectionLabel(text = t("perm_title"))
         GlassCard(
@@ -449,7 +456,9 @@ fun BotScreen(
             }
         }
         Spacer(Modifier.height(14.dp))
+        }
 
+        Reveal(index = 4) {
         // ---------------------------------------------------------- journal
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel(text = t("recent_log"), modifier = Modifier.weight(1f))
@@ -489,6 +498,8 @@ fun BotScreen(
                 compact = true,
             )
         }
+        }
+
         Spacer(Modifier.height(20.dp))
     }
 }

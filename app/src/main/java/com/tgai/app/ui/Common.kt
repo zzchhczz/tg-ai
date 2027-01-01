@@ -1,5 +1,14 @@
 package com.tgai.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,16 +24,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tgai.app.data.ChatRef
+import com.tgai.app.ui.theme.LocalAnimationsEnabled
 import com.tgai.app.ui.theme.LocalGlassColors
 import kotlin.math.roundToInt
 
@@ -137,24 +151,132 @@ fun SettingIntSlider(
     suffix: String = "",
     modifier: Modifier = Modifier,
 ) {
+    val c = LocalGlassColors.current
     val safeStep = step.coerceAtLeast(1)
     val steps = (((range.last - range.first) / safeStep) - 1).coerceAtLeast(0)
-    SettingSlider(
-        title = title,
-        value = value.toFloat(),
-        valueRange = range.first.toFloat()..range.last.toFloat(),
-        valueText = { v ->
-            val snapped = (v / safeStep).roundToInt() * safeStep
-            "${snapped.coerceIn(range.first, range.last)}$suffix"
-        },
-        onChange = { v ->
-            val snapped = (v / safeStep).roundToInt() * safeStep
-            onChange(snapped.coerceIn(range.first, range.last))
-        },
-        desc = desc,
-        steps = steps,
+    // Material Slider draws a tick for every step — only show ticks for compact ranges.
+    val sliderSteps = if (steps in 1..40) steps else 0
+    var local by remember(value) { mutableFloatStateOf(value.toFloat()) }
+
+    fun commit(newValue: Int) {
+        val snapped = newValue.coerceIn(range.first, range.last)
+        local = snapped.toFloat()
+        if (snapped != value) onChange(snapped)
+    }
+
+    Column(modifier = modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = c.textPrimary,
+                )
+                if (!desc.isNullOrBlank()) {
+                    Text(
+                        text = desc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textSecondary,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            GlassIconButton(
+                icon = Icons.Rounded.Remove,
+                contentDescription = "−",
+                onClick = { commit(value - safeStep) },
+                size = 30.dp,
+                iconSize = 15.dp,
+            )
+            Text(
+                text = "${value.coerceIn(range.first, range.last)}$suffix",
+                style = MaterialTheme.typography.labelLarge,
+                color = c.accent,
+                modifier = Modifier.padding(horizontal = 8.dp),
+                maxLines = 1,
+            )
+            GlassIconButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = "+",
+                onClick = { commit(value + safeStep) },
+                size = 30.dp,
+                iconSize = 15.dp,
+            )
+        }
+        Slider(
+            value = local.coerceIn(range.first.toFloat(), range.last.toFloat()),
+            onValueChange = { local = it },
+            onValueChangeFinished = {
+                val snapped = (local / safeStep).roundToInt() * safeStep
+                commit(snapped)
+            },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = sliderSteps,
+            modifier = Modifier.fillMaxWidth(),
+            colors = SliderDefaults.colors(
+                thumbColor = c.accent,
+                activeTrackColor = c.accent,
+                inactiveTrackColor = c.cardBorderStrong,
+            ),
+        )
+    }
+}
+
+/**
+ * Staggered entrance animation for cards/sections. Plays every time a tab or section is opened
+ * (respects the "Animations" setting).
+ */
+@Composable
+fun Reveal(
+    modifier: Modifier = Modifier,
+    index: Int = 0,
+    content: @Composable () -> Unit,
+) {
+    val animations = LocalAnimationsEnabled.current
+    if (!animations) {
+        Box(modifier = modifier) { content() }
+        return
+    }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+    val delay = (index.coerceIn(0, 12)) * 55
+    AnimatedVisibility(
+        visible = visible,
         modifier = modifier,
-    )
+        enter = fadeIn(tween(300, delayMillis = delay)) +
+            slideInVertically(tween(380, delayMillis = delay), initialOffsetY = { it / 6 }) +
+            scaleIn(tween(320, delayMillis = delay), initialScale = 0.97f),
+    ) {
+        Box { content() }
+    }
+}
+
+/** Springy animated integer for counters and stats. */
+@Composable
+fun AnimatedNumber(
+    value: Int,
+    modifier: Modifier = Modifier,
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.titleLarge,
+    color: Color? = null,
+) {
+    val c = LocalGlassColors.current
+    AnimatedContent(
+        targetState = value,
+        transitionSpec = {
+            (slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(180))) togetherWith
+                (slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(140)))
+        },
+        label = "animatedNumber",
+        modifier = modifier,
+    ) { v ->
+        Text(
+            text = v.toString(),
+            style = style,
+            color = color ?: c.textPrimary,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
@@ -268,13 +390,22 @@ fun StatCell(value: String, label: String, modifier: Modifier = Modifier) {
             .padding(vertical = 10.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = c.textPrimary,
-            maxLines = 1,
-        )
+        val numeric = value.toIntOrNull()
+        if (numeric != null) {
+            AnimatedNumber(
+                value = numeric,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = c.textPrimary,
+            )
+        } else {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = c.textPrimary,
+                maxLines = 1,
+            )
+        }
         Spacer(Modifier.height(2.dp))
         Text(
             text = label,

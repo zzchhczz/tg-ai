@@ -1,6 +1,15 @@
 package com.tgai.app.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -118,7 +127,30 @@ fun LoginScreen(
             Spacer(Modifier.height(10.dp))
 
             val errorText = localError ?: authError
+            val screenKey = when {
+                auth is AuthState.Ready -> "ready"
+                auth is AuthState.NeedCode && !forcePhone -> "code"
+                auth is AuthState.NeedPassword && !forcePhone -> "password"
+                auth is AuthState.WaitQr && !forcePhone -> "qr"
+                auth is AuthState.Loading && !forcePhone -> "loading"
+                else -> "phone"
+            }
 
+            AnimatedContent(
+                targetState = screenKey,
+                transitionSpec = {
+                    (
+                        fadeIn(tween(260)) +
+                            slideInHorizontally(tween(300)) { it / 5 } +
+                            scaleIn(tween(260), initialScale = 0.96f)
+                        ) togetherWith (
+                        fadeOut(tween(150)) +
+                            slideOutHorizontally(tween(200)) { -it / 8 } +
+                            scaleOut(tween(180), targetScale = 0.98f)
+                        )
+                },
+                label = "loginState",
+            ) { _ ->
             when {
                 auth is AuthState.Ready -> {
                     val ready = auth as AuthState.Ready
@@ -408,6 +440,7 @@ fun LoginScreen(
                         )
                     }
                 }
+            }
             }
             Spacer(Modifier.height(24.dp))
         }

@@ -3,6 +3,7 @@ package com.tgai.app.telegram
 import android.content.Context
 import com.tgai.app.ai.AiClient
 import com.tgai.app.ai.AiException
+import com.tgai.app.ai.ImageGenClient
 import com.tgai.app.ai.LinkReader
 import com.tgai.app.data.AiConfig
 import com.tgai.app.data.AppPrefs
@@ -27,6 +28,7 @@ import java.util.ArrayDeque
 import java.util.Collections
 import java.util.Random
 import java.util.concurrent.ConcurrentHashMap
+import java.io.File
 import kotlin.coroutines.coroutineContext
 
 data class BotStats(
@@ -87,6 +89,10 @@ object BotRuntime {
         val mutex = Mutex()
         @Volatile
         var seeded = false
+        @Volatile
+        var lastSenderName: String = ""
+        @Volatile
+        var lastMessageText: String = ""
     }
 
     // ------------------------------------------------------------------ public
@@ -370,6 +376,10 @@ object BotRuntime {
                 return
             }
             ensureSeededHistory(chatId, cfg, ai, isGroup = false)
+            val st = stateFor(chatId)
+            val privateName = who(senderId).let { if (it == "?") chatTitle else it }
+            st.lastSenderName = privateName
+            st.lastMessageText = text
             appendHistory(chatId, ChatTurn("user", text, image), cfg, ai)
             BotLog.info(
                 tr(lang, "log_incoming", chatTitle, if (image != null) "[фото] " else "", preview(text, lang)),
@@ -387,7 +397,10 @@ object BotRuntime {
                 return
             }
             ensureSeededHistory(chatId, cfg, ai, isGroup = true)
-            val senderName = who(senderId)
+            val senderName = who(senderId).let { if (it == "?") chatTitle else it }
+            val stGroup = stateFor(chatId)
+            stGroup.lastSenderName = senderName
+            stGroup.lastMessageText = text
             val line = "$senderName: $text"
             appendHistory(chatId, ChatTurn("user", line, image), cfg, ai)
             BotLog.info(
@@ -456,14 +469,17 @@ object BotRuntime {
         val ai = cfgAi
         val lang = lang()
         val chatTitle = TelegramEngine.cachedChat(chatId)?.title?.ifBlank { chatId.toString() } ?: chatId.toString()
+        val st = states[chatId]
+        val lastSender = st?.lastSenderName.orEmpty()
+        val lastText = st?.lastMessageText.orEmpty()
 
         val delayMs = BotLogic.randomDelayMs(cfg.delayMinSec, cfg.delayMaxSec, rng)
         BotLog.info(tr(lang, "log_scheduled", chatTitle, formatDuration(delayMs, lang)))
-        delay(delayMs)
+        if (delayMs > 0) delay(delayMs)
 
         val turns = historyForModel(chatId, ai.historyLimit)
         if (turns.isEmpty()) return
-        val system = systemPromptNow(cfg, ai, lang)
+        val system = systemPromptNow(cfg, ai, lang, chatId, isGroup, chatTitle, lastSender, lastText)
         val result = try {
             AiClient.chat(ai, system, turns)
         } catch (e: AiException) {
@@ -476,22 +492,73 @@ object BotRuntime {
             return
         }
 
-        val finalText = BotLogic.sanitizeReply(result.text, cfg.maxReplyChars, cfg.humanClean)
-        if (finalText.isBlank()) {
-            BotLog.warn(tr(lang, "log_empty_reply", chatTitle))
-            return
+        var sentMessage: TdApi.Message? = null
+        var storedText = ""
+        var finalTextOverride: String? = null
+
+        val (tagFreeText, imagePrompt) = BotLogic.extractImageTag(result.text)
+        if (ai.imageGenEnabled && imagePrompt != null) {
+            BotLog.info(tr(lang, "log_drawing", chatTitle))
+            val caption = BotLogic.sanitizeReply(tagFreeText, cfg.maxReplyChars, cfg.humanClean)
+            val generated = try {
+                ImageGenClient.generate(ai, imagePrompt)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                BotLog.error(tr(lang, "log_image_fail", chatTitle, t.message ?: "error"))
+                null
+            }
+            if (generated != null) {
+                val path = saveGeneratedImage(generated.bytes, generated.mime)
+                if (path == null) {
+                    BotLog.error(tr(lang, "log_image_fail", chatTitle, "cache dir"))
+                } else {
+                    if (!acquireSlot(cfg, lang)) return
+                    val res = TelegramEngine.sendPhotoMessage(chatId, path, caption)
+                    if (res is TdApi.Message) {
+                        sentMessage = res
+                        storedText = caption.ifBlank { "[image] $imagePrompt" }
+                        BotLog.ok(tr(lang, "log_image_sent", chatTitle, imagePrompt))
+                    } else {
+                        BotLog.error(tr(lang, "log_image_fail", chatTitle, (res as? TdApi.Error)?.message ?: "?"))
+                    }
+                }
+            }
+            if (sentMessage == null) {
+                if (caption.isBlank()) return
+                finalTextOverride = caption
+            }
         }
 
-        simulateTyping(chatId, finalText, cfg)
-        if (!acquireSlot(cfg, lang)) return
-
-        val sendRes = sendWithRetry(chatId, finalText, lang)
-        if (sendRes !is TdApi.Message) {
-            BotLog.error(tr(lang, "log_send_error", chatTitle, (sendRes as? TdApi.Error)?.message ?: "?"))
-            return
+        if (sentMessage == null) {
+            val finalText = finalTextOverride ?: BotLogic.sanitizeReply(result.text, cfg.maxReplyChars, cfg.humanClean)
+            if (finalText.isBlank()) {
+                BotLog.warn(tr(lang, "log_empty_reply", chatTitle))
+                return
+            }
+            simulateTyping(chatId, finalText, cfg)
+            if (!acquireSlot(cfg, lang)) return
+            val sendRes = sendWithRetry(chatId, finalText, lang)
+            if (sendRes !is TdApi.Message) {
+                BotLog.error(tr(lang, "log_send_error", chatTitle, (sendRes as? TdApi.Error)?.message ?: "?"))
+                return
+            }
+            sentMessage = sendRes
+            storedText = finalText
+            val usage = result.usage
+            val usageLine = if (usage.promptTokens + usage.completionTokens > 0) {
+                " (${usage.promptTokens}+${usage.completionTokens} tok" +
+                    (if (usage.costUsd > 0.0) ", " + String.format(java.util.Locale.US, "%.5f", usage.costUsd) + " USD)" else ")")
+            } else {
+                ""
+            }
+            BotLog.ok(tr(lang, "log_replied", chatTitle, finalText, usageLine))
         }
+
+        val msg = sentMessage ?: return
         noteSent()
-        recordOwn(chatId, sendRes.id, finalText, cfg)
+        recordOwn(chatId, msg.id, storedText, cfg)
+        appContext?.let { AppPrefs.get(it).addAiReply(chatId, msg.id, storedText) }
         if (isGroup) lastAuto[chatId] = System.currentTimeMillis()
         totalReplies += 1
         val today = todayKey()
@@ -500,22 +567,27 @@ object BotRuntime {
             dayReplies = 0
         }
         dayReplies += 1
-        val usage = result.usage
-        val usageLine = if (usage.promptTokens + usage.completionTokens > 0) {
-            " (${usage.promptTokens}+${usage.completionTokens} tok" +
-                (if (usage.costUsd > 0.0) ", " + String.format(java.util.Locale.US, "%.5f", usage.costUsd) + " USD)" else ")")
-        } else {
-            ""
-        }
-        BotLog.ok(tr(lang, "log_replied", chatTitle, finalText, usageLine))
         stats.value = stats.value.copy(
             repliesTotal = totalReplies,
             repliesHour = hourCount(),
             repliesToday = if (dayKey == today) dayReplies else 1,
-            lastReplyText = finalText,
+            lastReplyText = storedText,
             lastReplyChat = chatTitle,
             lastReplyAt = System.currentTimeMillis(),
         )
+    }
+
+    private fun saveGeneratedImage(bytes: ByteArray, mime: String): String? {
+        val ctx = appContext ?: return null
+        return try {
+            val dir = File(ctx.cacheDir, "generated").apply { mkdirs() }
+            val ext = if (mime.contains("jpeg") || mime.contains("jpg")) "jpg" else "png"
+            val file = File(dir, "img_${System.currentTimeMillis()}.$ext")
+            file.writeBytes(bytes)
+            file.absolutePath
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private suspend fun simulateTyping(chatId: Long, text: String, cfg: BotConfig) {
@@ -619,21 +691,34 @@ object BotRuntime {
 
     private fun appendHistory(chatId: Long, turn: ChatTurn, cfg: BotConfig, ai: AiConfig) {
         val st = stateFor(chatId)
-        val keep = (ai.historyLimit * 2).coerceAtLeast(4)
+        val keep = (ai.historyLimit * 2).coerceAtLeast(4).coerceAtMost(2000)
         synchronized(st) {
             st.history.add(turn)
-            while (st.history.size > keep) st.history.removeAt(0)
+            trimHistoryLocked(st, keep)
+        }
+    }
+
+    /** Trims history to [keep] turns and drops image payloads from everything but the last 6 turns. */
+    private fun trimHistoryLocked(st: ChatState, keep: Int) {
+        while (st.history.size > keep) st.history.removeAt(0)
+        val recentImages = 6
+        val cutoff = st.history.size - recentImages
+        if (cutoff > 0) {
+            for (i in 0 until cutoff) {
+                val t = st.history[i]
+                if (t.imageDataUrl != null) st.history[i] = t.copy(imageDataUrl = null)
+            }
         }
     }
 
     private fun recordOwn(chatId: Long, msgId: Long, text: String, cfg: BotConfig) {
         val st = stateFor(chatId)
-        val keep = (cfgAi.historyLimit * 2).coerceAtLeast(4)
+        val keep = (cfgAi.historyLimit * 2).coerceAtLeast(4).coerceAtMost(2000)
         synchronized(st) {
             if (msgId != 0L && !st.ownIds.add(msgId)) return
             if (text.isNotBlank()) {
                 st.history.add(ChatTurn("assistant", text))
-                while (st.history.size > keep) st.history.removeAt(0)
+                trimHistoryLocked(st, keep)
             }
         }
     }
@@ -659,7 +744,16 @@ object BotRuntime {
 
     // ------------------------------------------------------------ prompt & helpers
 
-    private fun systemPromptNow(cfg: BotConfig, ai: AiConfig, lang: String): String {
+    private fun systemPromptNow(
+        cfg: BotConfig,
+        ai: AiConfig,
+        lang: String,
+        chatId: Long = 0L,
+        isGroup: Boolean = false,
+        chatTitle: String = "",
+        senderName: String = "",
+        messageText: String = "",
+    ): String {
         val base = cfg.systemPrompt.trim().ifBlank {
             if (cfg.replyLanguage == "en" || lang == "en") DEFAULT_SYSTEM_PROMPT_EN else DEFAULT_SYSTEM_PROMPT_RU
         }
@@ -680,7 +774,29 @@ object BotRuntime {
             maxOthers = cfg.othersSamples,
             lang = lang,
         )
-        return BotLogic.buildSystemPrompt(base, block, cfg.extraPrompt, cfg.replyLanguage, lang)
+        val personal = if (chatId != 0L) {
+            BotLogic.personalBlock(
+                rules = cfg.personalRules,
+                feedback = cfg.feedback,
+                chatId = chatId,
+                isGroup = isGroup,
+                chatTitle = chatTitle,
+                senderName = senderName,
+                messageText = messageText,
+                lang = lang,
+            )
+        } else {
+            ""
+        }
+        return BotLogic.buildSystemPrompt(
+            basePrompt = base,
+            learnedBlock = block,
+            extraPrompt = cfg.extraPrompt,
+            replyLanguage = cfg.replyLanguage,
+            lang = lang,
+            personalBlock = personal,
+            imageGen = ai.imageGenEnabled,
+        )
     }
 
     private fun messageText(m: TdApi.Message): String = when (val c = m.content) {

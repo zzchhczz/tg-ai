@@ -69,10 +69,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tgai.app.data.AppSettings
+import com.tgai.app.data.ChatRef
 import com.tgai.app.data.t
+import com.tgai.app.ui.AgentScreen
 import com.tgai.app.ui.AiScreen
 import com.tgai.app.ui.AppViewModel
 import com.tgai.app.ui.BotScreen
+import com.tgai.app.ui.ChatThreadScreen
 import com.tgai.app.ui.ChatsScreen
 import com.tgai.app.ui.GlassBackground
 import com.tgai.app.ui.GuideScreen
@@ -141,11 +144,15 @@ private fun MainApp(vm: AppViewModel) {
     var showLogin by rememberSaveable { mutableStateOf(false) }
     var showGuide by rememberSaveable { mutableStateOf(false) }
     var showLog by rememberSaveable { mutableStateOf(false) }
+    var showAgent by rememberSaveable { mutableStateOf(false) }
+    var threadChat by remember { mutableStateOf<ChatRef?>(null) }
 
     val root = when {
         showLogin -> "login"
         showGuide -> "guide"
         showLog -> "log"
+        showAgent -> "agent"
+        threadChat != null -> "thread"
         else -> "tabs"
     }
 
@@ -174,6 +181,23 @@ private fun MainApp(vm: AppViewModel) {
             "log" -> {
                 BackHandler { showLog = false }
                 LogScreen(onBack = { showLog = false })
+            }
+            "agent" -> {
+                BackHandler { showAgent = false }
+                AgentScreen(vm = vm, onBack = { showAgent = false })
+            }
+            "thread" -> {
+                val chat = threadChat
+                BackHandler { threadChat = null }
+                if (chat != null) {
+                    ChatThreadScreen(
+                        vm = vm,
+                        chatId = chat.id,
+                        chatTitle = chat.title,
+                        isGroup = chat.isGroup,
+                        onBack = { threadChat = null },
+                    )
+                }
             }
             else -> {
                 GlassBackground {
@@ -210,7 +234,11 @@ private fun MainApp(vm: AppViewModel) {
                                         onOpenAiTab = { tabName = MainTab.AI.name },
                                         onOpenChatsTab = { tabName = MainTab.CHATS.name },
                                     )
-                                    MainTab.CHATS -> ChatsScreen(vm)
+                                    MainTab.CHATS -> ChatsScreen(
+                                        vm = vm,
+                                        onOpenThread = { ref -> threadChat = ref },
+                                        onOpenAgent = { showAgent = true },
+                                    )
                                     MainTab.AI -> AiScreen(vm)
                                     MainTab.STYLE -> StyleScreen(vm)
                                     MainTab.MORE -> MoreScreen(
