@@ -34,10 +34,10 @@ var settings = chatSettings{
 	MaxTokens:         250,  // длина ответа
 	HistoryLimit:      10,   // сколько последних сообщений чата давать модели
 
-	SupportsImages: false,   // true → модель видит фото (нужна vision-модель!)
+	SupportsImages: true,    // модель видит фото (deepseek v4.1 flash умеет; для текстовых — false)
 	MaxImageBytes:  5 << 20, // потолок размера фото
 
-	Reasoning: "off",        // режим рассуждения: "off" | "low" | "medium" | "high"
+	Reasoning: "off",        // режим рассуждения: "off" | "low" | "medium" | "high" | "max"
 
 	LearnPeople:  true, // добавлять в промпт «кто есть кто» из studyChats
 	MaxPeople:    40,   // сколько людей перечислять (0 = все)

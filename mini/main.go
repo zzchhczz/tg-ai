@@ -65,10 +65,10 @@ type chatSettings struct {
 	MaxTokens         int     // длина ответа
 	HistoryLimit      int     // сколько последних сообщений чата давать модели
 
-	SupportsImages bool // модель видит картинки? true → шлём фото из чата
+	SupportsImages bool // модель видит картинки? true → шлём фото из чата (deepseek v4.1 flash умеет; для текстовых моделей — false)
 	MaxImageBytes  int  // потолок размера фото, байт
 
-	// Режим рассуждения: "off" (выкл) | "low" | "medium" | "high"
+	// Режим рассуждения: "off" (выкл) | "low" | "medium" | "high" | "max"
 	// (для моделей, которые умеют думать; рассуждение не попадает в ответ)
 	Reasoning string
 
@@ -88,7 +88,7 @@ var settings = chatSettings{
 	RepetitionPenalty: 0,
 	MaxTokens:         250,
 	HistoryLimit:      10,
-	SupportsImages:    false,
+	SupportsImages:    true,
 	MaxImageBytes:     5 << 20,
 	Reasoning:         "off",
 	LearnPeople:       true,
