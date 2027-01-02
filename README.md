@@ -9,13 +9,13 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/zzchhczz/tg-ai/releases/latest"><img src="https://img.shields.io/badge/DOWNLOAD-APK%201.0.0-171013?style=for-the-badge&logo=android&logoColor=ff4d6d" alt="Download APK 1.0.0"></a>
+  <a href="https://github.com/zzchhczz/tg-ai/releases/latest"><img src="https://img.shields.io/badge/DOWNLOAD-APK%201.1.0-171013?style=for-the-badge&logo=android&logoColor=ff4d6d" alt="Download APK 1.1.0"></a>
   <a href="https://github.com/zzchhczz/tg-ai/actions/workflows/build.yml"><img src="https://github.com/zzchhczz/tg-ai/actions/workflows/build.yml/badge.svg" alt="Build APK"></a>
   <br>
   <img src="https://img.shields.io/badge/KOTLIN-2.1.21-171013?style=for-the-badge&logo=kotlin&logoColor=f5e6e9" alt="Kotlin 2.1.21">
   <img src="https://img.shields.io/badge/COMPOSE-171013?style=for-the-badge&logo=jetpackcompose&logoColor=f5e6e9" alt="Jetpack Compose">
   <img src="https://img.shields.io/badge/ANDROID-8.0%2B-171013?style=for-the-badge&logo=android&logoColor=f5e6e9" alt="Android 8.0+">
-  <img src="https://img.shields.io/badge/VERSION-1.0.0-171013?style=for-the-badge&logo=git&logoColor=f5e6e9" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/VERSION-1.1.0-171013?style=for-the-badge&logo=git&logoColor=f5e6e9" alt="Version 1.1.0">
   <img src="https://img.shields.io/badge/LICENSE-GPL--3.0--or--later-171013?style=for-the-badge&logo=opensourceinitiative&logoColor=f5e6e9" alt="License GPL-3.0-or-later">
 </p>
 
@@ -27,7 +27,10 @@
 
 - **No server, no terminal, no `config.go`** — everything is configured with taps: sign in to Telegram, paste an AI key, pick chats from your real Telegram list, press Start. The built-in **welcome guide** explains what it is, why, how to set it up, which model to choose and what every setting does.
 - **Three AI providers** — OpenRouter, any OpenAI-compatible API (OpenAI, DeepSeek, Groq, Together, Mistral, Ollama/LM Studio…) and Google Gemini, with an in-app model picker.
-- **Three visual themes** — Minimal, Liquid Glass, Frosted Glass — plus 10 palettes, a custom HEX accent, glass depth, your own background image, fonts and text scale.
+- **Three visual themes** — Minimal (the palette tints the whole UI), Liquid Glass (clear liquid glass) and Frosted Glass (real frozen glass with background blur, frost haze and ice crystals) — plus 10 palettes, a custom HEX accent, glass depth, your own background image with blur & dim, fonts and text scale.
+- **Alive interface** — spring animations on switches, buttons, cards, lists, dialogs, page and section changes, staggered reveals and animated counters.
+- **Chats, fixes and AI agent** — open any selected chat to read its last 50 messages (load more up to 1000), see which messages are AI, edit them in Telegram, delete them or save a correction rule; write personal instructions per chat or by name; ask the AI agent to message several contacts in one instruction.
+- **Image generation** — the bot can draw a picture and send it as a photo when asked.
 - **Private by design** — the AI key and Telegram session stay in private app storage; no ads, no analytics, no cloud of ours. Russian and English, switchable in the app.
 - Built entirely by GitHub Actions (unit tests + debug & release APK); APKs are attached to [Releases](https://github.com/zzchhczz/tg-ai/releases/latest).
 
@@ -37,7 +40,7 @@
 
 ## 📥 Download
 
-Ready APK: [**Releases → `TgAI-1.0.0.apk`**](https://github.com/zzchhczz/tg-ai/releases/latest) (version 1.0.0, versionCode 1, ~21 MB, Android 8.0+). Allow installation from unknown sources and install. The debug build and `SHA256SUMS.txt` are attached next to it.
+Ready APK: [**Releases → `TgAI-1.1.0.apk`**](https://github.com/zzchhczz/tg-ai/releases/latest) (version 1.1.0, versionCode 2, ~22 MB, Android 8.0+). Allow installation from unknown sources and install. The debug build and `SHA256SUMS.txt` are attached next to it.
 
 On first launch choose the language and theme, then follow the welcome guide:
 
@@ -85,15 +88,17 @@ The **Model** row opens a searchable catalogue fetched from the provider (with p
 | Base URL | per provider | Auto-filled; editable for custom servers (cleartext HTTP allowed for LAN Ollama/LM Studio) |
 | Model | `openai/gpt-4o-mini` / `gpt-4o-mini` / `gemini-2.5-flash` | Switch by provider; picker fetches the live list |
 | Temperature | 0.85 | Speech variety, 0–2; 0.7–1.0 is lively, lower is drier |
-| Max tokens | 300 | Maximum reply length (50–2000) |
-| Chat history | 12 | How many recent messages are sent to the model (2–40) |
+| Max tokens | 300 | Maximum reply length (32–4096) |
+| Chat history | 12 | How many recent messages are sent to the model (2–1000) |
 | Reasoning | off | off / low / medium / high / max (OpenRouter `reasoning`, Gemini `thinkingConfig` for 2.5+) |
 | top_p, top_k, min_p | 0 (off) | Word sampling limits; `top_k`/`min_p` go to OpenRouter only |
 | presence / frequency / repetition penalty | 0 (off) | Penalties against repeats; repetition penalty goes to OpenRouter only |
 | Understand photos | off | Download the photo, downscale to 1280 px JPEG and send to a vision model |
 | Max photo size | 4 MB | Larger files are skipped |
 | Read links | off | Extracts text from up to 3 links in a message |
-| Chars per page | 3000 | How much text to take from each link |
+| Chars per page | 3000 | How much text to take from each link (300–8000) |
+| Generate images | off | When asked to draw something, the model returns a [IMAGE: description] tag, the app generates the picture and sends it as a photo |
+| Image model | empty = provider default | `gemini-2.5-flash-image` (Gemini/OpenRouter), `gpt-image-1` (OpenAI-compatible) or your own |
 
 **AI tab — persona and result**
 
@@ -104,7 +109,7 @@ The **Model** row opens a searchable catalogue fetched from the provider (with p
 | Extra prompt | empty | Appended to the system prompt (bans, topics, facts about you) |
 | Reply language | Auto | Auto / Russian / English |
 | Clean up the reply | on | Strips markdown (`** * \``), quotes and extra line breaks so the text looks like a messenger message |
-| Max characters | 3000 | Long replies are cut with an ellipsis |
+| Max characters | 3000 | Long replies are cut with an ellipsis (200–8000) |
 | Test reply | — | Shows the raw model answer and the final cleaned result without sending anything to Telegram |
 
 **Chats tab**
@@ -117,9 +122,11 @@ The **Model** row opens a searchable catalogue fetched from the provider (with p
 | Group cooldown | 300 s | Minimum pause between chance-based replies in a group |
 | Always answer pings | on | A ping is a reply to your message or a mention of your `@username` |
 | Learn my style chats | none | 1–3 chats read on start: your messages become style samples, others’ messages give context and “who is who” |
-| Messages per chat | 75 | How many recent messages to read (10–250) |
+| Messages per chat | 75 | How many recent messages to read (5–1000, paginated) |
 | Remember people | on | Adds a contact list (name, id, @username) to the prompt |
-| Style / others samples, max people | 60 / 20 / 40 | Caps for the learned context block |
+| Style / others samples, max people | 60 / 20 / 40 | Caps for the learned context block (each up to 1000, 0 = none) |
+| Personal instructions | none | Per chat or by name/@username (smart recognition with cases and typos), scope everywhere / private / groups; added to the prompt in private chats and groups |
+| My chats | — | Every selected chat with AI reply count; tap to open history, edit/delete AI messages or save corrections for the bot |
 | Study again | — | Re-reads the chosen chats immediately |
 | Stop words | `перевод, перевести, деньги, скинь, карт` | Messages containing them are skipped (group pings still answered) |
 
@@ -127,11 +134,13 @@ The **Model** row opens a searchable catalogue fetched from the provider (with p
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Reply delay, from / to | 10 s / 180 s | Random pause before replying; 0–1 s looks robotic |
+| Reply delay, from / to | 10 s / 180 s | Random pause before replying (0–1000 s); 0–1 s looks robotic |
 | Typing speed, from / to | 2.5 / 5 chars/s | How long “typing…” stays on (reply length ÷ speed, at least 3 s) |
-| Max “typing…” time | 60 s | Upper cap |
-| Gap between sends | 20 s | Minimum pause between any two replies |
-| Replies per hour | 15 | Hourly limit; 0 = unlimited (not recommended) |
+| Max “typing…” time | 60 s | Upper cap (0–1000 s); 0 = no “typing…”, reply instantly |
+| Gap between sends | 20 s | Minimum pause between any two replies (0–1000 s, 0 = none) |
+| Replies per hour | 15 | Hourly limit (0–1000); 0 = unlimited (not recommended) |
+
+> Every numeric slider goes up to 1000 (or the documented maximum) with − / + buttons next to the value for precise tuning; old low caps were removed.
 
 **More tab — advanced, commands, account**
 
@@ -156,12 +165,16 @@ The **Model** row opens a searchable catalogue fetched from the provider (with p
 
 - **Telegram login inside the app** — TDLib (the official Telegram library): phone + code, 2FA password, or QR login; the session is restored on the next launch and after reboot.
 - **Chat picker** — private chats and groups from your real Telegram chat list with search, plus adding by `@username` / `t.me/…` link. No chat IDs to copy from logs.
+- **My chats & AI corrections** — every selected chat opens a history view (last 50 messages, “Show more” up to 1000) with AI messages marked; edit the AI text right in Telegram, delete the message, or save a correction rule that is appended to the prompt for that chat.
+- **Personal instructions** — how to answer a specific chat or person: bind to a chat or use smart name recognition (cases, typos, @username), scoped to everywhere / private / groups.
+- **AI agent** — describe in one phrase who to message and what; AI fuzzy-matches names among your selected chats, drafts messages for several people at once, you edit/send them, or toggle “write to everyone in the list”.
+- **Image generation** — enabled in AI settings; on “draw …” the model returns a description, the app generates the picture (OpenAI-compatible images API, Gemini image models or OpenRouter image modality) and sends it as a Telegram photo.
 - **Human-like behaviour** — random delay, “typing…” simulation, min gap, hourly limit, stop words, flood-wait retry, seeding history from the chat.
 - **Style learning** — reads chosen chats; your messages become style samples (with “→ Name:” for group replies), others’ messages become context and a people list.
 - **Photos and links** — optional vision input and page-text extraction for links.
 - **Foreground service** — keeps the bot alive with a silent ongoing notification, Stop action and restart after reboot; battery-optimisation shortcut in the app.
 - **In-app journal** — readable events and skip reasons, token and cost info per reply.
-- **Full customisation** — 3 themes (Minimal / Liquid Glass / Frosted Glass), 10 palettes + custom HEX accent, glass depth, background image + dim, fonts (system / serif / mono / own TTF/OTF), text scale, animations toggle, live preview.
+- **Full customisation** — 3 themes (Minimal / Liquid Glass / Frosted Glass), 10 palettes that tint the whole UI + custom HEX accent, glass depth, background image + blur + dim, fonts (system / serif / mono / own TTF/OTF), text scale, animations toggle, live preview.
 - **Bilingual** — Russian and English everywhere, including the guide.
 
 ## 🛠 How it works
@@ -178,9 +191,9 @@ The **Model** row opens a searchable catalogue fetched from the provider (with p
 
 ## ✅ Tests
 
-Builds and unit tests run on GitHub Actions; no local build is required. **This 1.0.0 release has not been verified on a physical device yet** — CI only runs JVM tests and builds the APK, so install it and check Telegram login, the AI test button and real replies on your own phone before relying on it.
+Builds and unit tests run on GitHub Actions; no local build is required. **This 1.1.0 release has not been verified on a physical device yet** — CI only runs JVM tests and builds the APK, so install it and check Telegram login, the AI test button and real replies on your own phone before relying on it.
 
-`app/src/test/...` — 35 JVM tests: `BotLogicTest` (reply sanitizing, stop words, mentions, delay/typing math, learned context, setup checklist, link extraction), `AiClientTest` (endpoints, OpenAI/OpenRouter/Gemini request builders, vision parts, reasoning/thinking config, response and model-list parsing), `ConfigTest` (RU/EN dictionary parity, 8 guide pages, prompt presets, JSON round-trips and normalization).
+`app/src/test/...` — 55 JVM tests: `BotLogicTest` (reply sanitizing, stop words, mentions, delay/typing math, learned context, personal rules and feedback, image tags, link extraction), `AiClientTest` (endpoints, OpenAI/OpenRouter/Gemini request builders, vision parts, reasoning/thinking config, response and model-list parsing), `AgentPlannerTest` (fuzzy name matching, multi-person plan parsing, “everyone” mode), `ImageGenClientTest` (image request builders and response parsing for all three providers), `ConfigTest` (RU/EN dictionary parity, 9 guide pages, prompt presets, JSON round-trips including rules/feedback/blur, normalization).
 
 <div align="center">
   <img src="assets/divider.svg" width="100%" alt="">

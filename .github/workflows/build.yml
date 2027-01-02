@@ -149,16 +149,14 @@ jobs:
           TG AI turns the old Go tg-ai userbot into a phone app: an AI auto-responder for your own Telegram account with a simple interface — no server, no terminal, no config files.
 
           ### What's new in ${VERSION}
-          - First Android release in **Kotlin + Jetpack Compose**.
-          - **Welcome guide** inside the app: what it is, why, how to sign in, which AI model to pick and what every setting does.
-          - **Telegram login in the app**: phone + code, 2FA password or QR — powered by the official TDLib.
-          - **Three AI providers**: OpenRouter, any OpenAI-compatible API (OpenAI, DeepSeek, Groq, Together, Mistral, Ollama/LM Studio) and Google Gemini, with an in-app model picker.
-          - **Chat picker**: choose private chats and groups from your real Telegram chat list — no chat IDs to copy.
-          - **Learn my style**: reads chosen chats and imitates your message style; understands photos and reads links.
-          - **Human timing**: random reply delay, slow “typing…”, hourly limits, min gap, stop words, `/stop` and `/start`.
-          - **Three themes**: Minimal, Liquid Glass, Frosted Glass — palettes, custom accent HEX, glass depth, own background, fonts and text scale.
-          - **In-app journal** with skip reasons, token usage and cost.
-          - Russian and English, no ads, no analytics, GPL-3.0.
+          - **Animations everywhere** — springy switches, buttons, cards, list items, dialogs, page/tab transitions, staggered section reveals and animated counters.
+          - **Real Frosted Glass** — dark translucent frozen panes with automatic background blur, frost haze and ice crystals; your own background picture with adjustable blur and dim.
+          - **Palette tints the whole UI** — in Minimal the chosen colour changes backgrounds, cards, fields and navigation, not just buttons.
+          - **Personal instructions** — per chat or by name/@username (smart recognition with cases and typos), works in private chats and groups.
+          - **My chats & AI fixes** — open any selected chat, read its last 50 messages (load more up to 1000), see AI-marked messages; edit them in Telegram, delete them or save a correction rule for the bot.
+          - **AI agent** — one instruction for several people: fuzzy name matching, editable plan, “write to everyone in the list” mode.
+          - **Image generation** — the bot can draw a picture and send it as a photo (OpenAI-compatible, Gemini image models, OpenRouter image modality).
+          - **No more low slider limits** — delays, hourly limit, history, study and samples up to 1000 (0 = unlimited / instant), with − / + buttons for precise tuning.
 
           ### Install
           1. Download **\`TgAI-${VERSION}.apk\`** below (the file without “-debug”).
@@ -181,16 +179,14 @@ jobs:
           TG AI превращает старый Go-юзербот tg-ai в приложение для телефона: ИИ-автоответчик для твоего аккаунта Telegram с простым интерфейсом — без сервера, терминала и правки конфигов.
 
           ### Что нового в ${VERSION}
-          - Первый Android-релиз на **Kotlin + Jetpack Compose**.
-          - **Приветственный гайд** прямо в приложении: что это, зачем, как войти, какую модель выбрать и что делает каждая настройка.
-          - **Вход в Telegram в приложении**: номер + код, пароль 2FA или QR — на официальной библиотеке TDLib.
-          - **Три ИИ-провайдера**: OpenRouter, любой OpenAI-совместимый API (OpenAI, DeepSeek, Groq, Together, Mistral, Ollama/LM Studio) и Google Gemini, выбор модели прямо в приложении.
-          - **Выбор чатов**: личные чаты и группы из твоего настоящего списка Telegram — не нужно копировать id.
-          - **Изучение стиля**: читает выбранные чаты и подражает твоей речи; понимает фото и читает ссылки.
-          - **Человеческие тайминги**: случайная пауза, медленное «печатает…», лимит в час, пауза между отправками, стоп-слова, `/stop` и `/start`.
-          - **Три темы**: Minimal, Liquid Glass, Frosted Glass — палитры, свой цвет акцента (HEX), глубина стекла, свой фон, шрифты и масштаб текста.
-          - **Журнал в приложении** с причинами пропусков, токенами и стоимостью.
-          - Русский и English, без рекламы и аналитики, GPL-3.0.
+          - **Анимации на каждое действие** — пружинные тумблеры, кнопки, карточки, элементы списков, диалоги, переходы вкладок и экранов, каскадное появление блоков и анимированные счётчики.
+          - **Настоящее Frosted Glass** — тёмные прозрачные ледяные панели с автоматическим размытием фона, морозной дымкой и кристалликами; своя картинка фона с настраиваемым размытием и затемнением.
+          - **Палитра окрашивает весь интерфейс** — в Minimal выбранный цвет меняет фон, карточки, поля и навигацию, а не только кнопки.
+          - **Персональные инструкции** — по чату или по имени/@нику (умное распознавание с падежами и опечатками), работают в личке и группах.
+          - **Мои чаты и правки ИИ** — открой выбранный чат, прочитай последние 50 сообщений (догрузка до 1000), увидь помеченные ИИ сообщения; исправь их в Telegram, удали или сохрани правку-правило для бота.
+          - **ИИ-агент** — одна инструкция для нескольких людей: нечёткое сопоставление имён, редактируемый план, режим «написать всем из списка».
+          - **Генерация картинок** — бот может нарисовать картинку и прислать её фото (OpenAI-совместимый API, image-модели Gemini, image-модальность OpenRouter).
+          - **Больше никаких низких лимитов** — задержки, лимит в час, история, изучение и примеры до 1000 (0 = без ограничения / мгновенно), рядом кнопки − и + для точной настройки.
 
           ### Установка
           1. Скачай **\`TgAI-${VERSION}.apk\`** ниже (файл без «-debug»).
