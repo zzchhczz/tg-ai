@@ -194,7 +194,6 @@ fun BotScreen(
                             )
                         }
                     }
-                    PillBadge(text = t("bot_account"), color = c.accentSecondary)
                 }
             }
         } else {
@@ -386,7 +385,7 @@ fun BotScreen(
             padding = PaddingValues(14.dp),
             shape = RoundedCornerShape(24.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Top) {
                 IconBubble(
                     icon = Icons.Rounded.Notifications,
                     tint = c.accent,
@@ -398,27 +397,29 @@ fun BotScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(t("perm_notif"), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                    Spacer(Modifier.height(2.dp))
                     Text(t("perm_notif_desc"), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 }
-                Spacer(Modifier.width(8.dp))
-                if (notifGranted) {
-                    PillBadge(text = t("perm_granted"), color = c.success)
-                } else {
-                    SecondaryButton(
-                        text = t("perm_notif_grant"),
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= 33) {
-                                runCatching { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                            } else {
-                                notifGranted = true
-                            }
-                        },
-                        compact = true,
-                    )
-                }
             }
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(8.dp))
+            if (notifGranted) {
+                PillBadge(text = t("perm_granted"), color = c.success)
+            } else {
+                SecondaryButton(
+                    text = t("perm_notif_grant"),
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            runCatching { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                        } else {
+                            notifGranted = true
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = true,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.Top) {
                 IconBubble(
                     icon = Icons.Rounded.BatteryChargingFull,
                     tint = Color(0xFFFBBF24),
@@ -430,30 +431,32 @@ fun BotScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(t("perm_battery"), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                    Spacer(Modifier.height(2.dp))
                     Text(t("perm_battery_desc"), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 }
-                Spacer(Modifier.width(8.dp))
-                SecondaryButton(
-                    text = t("perm_battery_open"),
-                    onClick = {
-                        val opened = runCatching {
-                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                            true
-                        }.getOrDefault(false)
-                        if (!opened) {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.parse("package:${context.packageName}"),
-                                    ),
-                                )
-                            }
-                        }
-                    },
-                    compact = true,
-                )
             }
+            Spacer(Modifier.height(8.dp))
+            SecondaryButton(
+                text = t("perm_battery_open"),
+                onClick = {
+                    val opened = runCatching {
+                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        true
+                    }.getOrDefault(false)
+                    if (!opened) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:${context.packageName}"),
+                                ),
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                compact = true,
+            )
         }
         Spacer(Modifier.height(14.dp))
         }

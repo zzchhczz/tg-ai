@@ -128,14 +128,13 @@ fun ChatsScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = t(if (ref.isGroup) "picker_group_tag" else "picker_private_tag"),
+                                        text = t(if (ref.isGroup) "picker_group_tag" else "picker_private_tag") +
+                                            if (count > 0) " · " + t("my_chats_ai_count", count) else "",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = c.textSecondary,
+                                        color = if (count > 0) c.success else c.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                }
-                                if (count > 0) {
-                                    PillBadge(text = t("my_chats_ai_count", count), color = c.success)
-                                    Spacer(Modifier.width(6.dp))
                                 }
                                 Icon(
                                     imageVector = Icons.Rounded.ChevronRight,
@@ -373,22 +372,22 @@ fun ChatsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = target,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = c.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        PillBadge(
-                                            text = "$modeLabel · $scopeLabel" + if (!rule.enabled) " · off" else "",
-                                            color = c.accentSecondary,
-                                        )
-                                    }
+                                    Text(
+                                        text = target,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = c.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "$modeLabel · $scopeLabel" + if (!rule.enabled) " · off" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = c.accentSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = rule.instruction,

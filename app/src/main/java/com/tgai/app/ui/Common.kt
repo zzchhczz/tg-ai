@@ -3,6 +3,7 @@ package com.tgai.app.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -235,7 +236,7 @@ fun Reveal(
 ) {
     val animations = LocalAnimationsEnabled.current
     if (!animations) {
-        Box(modifier = modifier) { content() }
+        Box(modifier = modifier.fillMaxWidth()) { content() }
         return
     }
     var visible by remember { mutableStateOf(false) }
@@ -243,12 +244,11 @@ fun Reveal(
     val delay = (index.coerceIn(0, 12)) * 55
     AnimatedVisibility(
         visible = visible,
-        modifier = modifier,
-        enter = fadeIn(tween(300, delayMillis = delay)) +
-            slideInVertically(tween(380, delayMillis = delay), initialOffsetY = { it / 6 }) +
-            scaleIn(tween(320, delayMillis = delay), initialScale = 0.97f),
+        modifier = modifier.fillMaxWidth(),
+        enter = fadeIn(tween(240, delayMillis = delay)) +
+            expandVertically(tween(320, delayMillis = delay), expandFrom = Alignment.Top),
     ) {
-        Box { content() }
+        Box(Modifier.fillMaxWidth()) { content() }
     }
 }
 
@@ -375,6 +375,7 @@ fun PillBadge(text: String, modifier: Modifier = Modifier, color: Color? = null)
             fontWeight = FontWeight.SemiBold,
             color = tint,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

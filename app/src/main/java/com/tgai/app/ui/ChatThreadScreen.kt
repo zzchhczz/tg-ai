@@ -3,7 +3,6 @@ package com.tgai.app.ui
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -163,7 +162,6 @@ fun ChatThreadScreen(
                             maxLines = 1,
                         )
                     }
-                    PillBadge(text = t("thread_loaded", messages.size), color = c.accentSecondary)
                 }
 
                 if (!ready) {
@@ -176,7 +174,7 @@ fun ChatThreadScreen(
                     return@Column
                 }
 
-                InfoNote(text = t("thread_actions_hint"))
+                InfoNote(text = t("thread_loaded", messages.size) + " · " + t("thread_actions_hint"))
                 if (loadError != null) {
                     InfoNote(text = loadError.orEmpty(), tint = c.danger)
                 }
@@ -229,7 +227,7 @@ fun ChatThreadScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateContentSize()
+                        
                         .padding(bottom = 8.dp),
                 ) {
                     if (feedback.isNotEmpty()) {

@@ -2,7 +2,6 @@ package com.tgai.app.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -113,7 +112,7 @@ fun PersonalRuleDialog(
                 Spacer(Modifier.height(12.dp))
 
                 GlassCard(
-                    modifier = Modifier.fillMaxWidth().animateContentSize(),
+                    modifier = Modifier.fillMaxWidth(),
                     padding = PaddingValues(16.dp),
                     shape = RoundedCornerShape(26.dp),
                 ) {

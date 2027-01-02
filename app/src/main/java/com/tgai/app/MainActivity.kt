@@ -160,11 +160,11 @@ private fun MainApp(vm: AppViewModel) {
         targetState = root,
         transitionSpec = {
             if (targetState == "tabs") {
-                (slideInHorizontally(tween(320)) { -it / 4 } + fadeIn(tween(260))) togetherWith
-                    (slideOutHorizontally(tween(300)) { it / 3 } + fadeOut(tween(200)))
+                (slideInHorizontally(tween(300)) { -it } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(300)) { it } + fadeOut(tween(180)))
             } else {
-                (slideInHorizontally(tween(320)) { it / 3 } + fadeIn(tween(260))) togetherWith
-                    (slideOutHorizontally(tween(300)) { -it / 5 } + fadeOut(tween(200)))
+                (slideInHorizontally(tween(300)) { it } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(300)) { -it } + fadeOut(tween(180)))
             }
         },
         label = "rootScreens",
@@ -212,15 +212,11 @@ private fun MainApp(vm: AppViewModel) {
                                 transitionSpec = {
                                     val forward = targetState.ordinal > initialState.ordinal
                                     (
-                                        fadeIn(tween(220)) +
-                                            slideInHorizontally(
-                                                animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
-                                            ) { if (forward) it / 8 else -it / 8 } +
-                                            scaleIn(initialScale = 0.97f, animationSpec = tween(260))
+                                        slideInHorizontally(tween(300)) { if (forward) it else -it } +
+                                            fadeIn(tween(220))
                                         ) togetherWith (
-                                        fadeOut(tween(140)) +
-                                            slideOutHorizontally(tween(180)) { if (forward) -it / 14 else it / 14 } +
-                                            scaleOut(targetScale = 0.985f, animationSpec = tween(180))
+                                        slideOutHorizontally(tween(300)) { if (forward) -it else it } +
+                                            fadeOut(tween(180))
                                         )
                                 },
                                 label = "tabs",

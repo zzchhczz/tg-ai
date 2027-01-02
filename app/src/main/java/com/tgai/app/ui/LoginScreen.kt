@@ -140,13 +140,11 @@ fun LoginScreen(
                 targetState = screenKey,
                 transitionSpec = {
                     (
-                        fadeIn(tween(260)) +
-                            slideInHorizontally(tween(300)) { it / 5 } +
-                            scaleIn(tween(260), initialScale = 0.96f)
+                        slideInHorizontally(tween(280)) { it } +
+                            fadeIn(tween(220))
                         ) togetherWith (
-                        fadeOut(tween(150)) +
-                            slideOutHorizontally(tween(200)) { -it / 8 } +
-                            scaleOut(tween(180), targetScale = 0.98f)
+                        slideOutHorizontally(tween(280)) { -it } +
+                            fadeOut(tween(180))
                         )
                 },
                 label = "loginState",

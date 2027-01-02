@@ -3,7 +3,6 @@ package com.tgai.app.ui
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tgai.app.data.t
 import com.tgai.app.ui.theme.LocalGlassColors
@@ -81,17 +81,18 @@ fun AgentScreen(vm: AppViewModel, onBack: () -> Unit) {
                     ) {
                         Text(t("agent_desc"), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                         Spacer(Modifier.height(8.dp))
-                        PillBadge(
-                            text = if (contacts.isEmpty()) t("agent_contacts_empty") else t("agent_contacts", contacts.size),
-                            color = if (contacts.isEmpty()) c.danger else c.accentSecondary,
-                        )
+                        if (contacts.isEmpty()) {
+                            InfoNote(text = t("agent_contacts_empty"), tint = c.danger)
+                        } else {
+                            PillBadge(text = t("agent_contacts", contacts.size), color = c.accentSecondary)
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
 
                 Reveal(index = 1) {
                     GlassCard(
-                        modifier = Modifier.fillMaxWidth().animateContentSize(),
+                        modifier = Modifier.fillMaxWidth(),
                         padding = PaddingValues(16.dp),
                         shape = RoundedCornerShape(26.dp),
                     ) {
@@ -115,8 +116,7 @@ fun AgentScreen(vm: AppViewModel, onBack: () -> Unit) {
                         AnimatedContent(
                             targetState = state,
                             transitionSpec = {
-                                (fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 4 }) togetherWith
-                                    (fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 6 })
+                                fadeIn(tween(220, delayMillis = 100)) togetherWith fadeOut(tween(120))
                             },
                             label = "agentState",
                         ) { current ->
@@ -220,14 +220,20 @@ fun AgentScreen(vm: AppViewModel, onBack: () -> Unit) {
                                 GlassCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(bottom = 10.dp)
-                                        .animateContentSize(),
+                                        .padding(bottom = 10.dp),
                                     padding = PaddingValues(12.dp),
                                     shape = RoundedCornerShape(22.dp),
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        PillBadge(text = item.chatTitle.ifBlank { item.chatId.toString() }, color = c.accentSecondary)
-                                        Spacer(Modifier.weight(1f))
+                                        Text(
+                                            text = item.chatTitle.ifBlank { item.chatId.toString() },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = c.accentSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
                                         GlassIconButton(
                                             icon = Icons.Rounded.DeleteOutline,
                                             contentDescription = t("agent_remove"),

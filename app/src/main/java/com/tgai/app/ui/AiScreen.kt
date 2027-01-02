@@ -240,8 +240,7 @@ fun AiScreen(vm: AppViewModel) {
             AnimatedContent(
                 targetState = testState,
                 transitionSpec = {
-                    (fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 4 }) togetherWith
-                        (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 5 })
+                    fadeIn(tween(200, delayMillis = 80)) togetherWith fadeOut(tween(120))
                 },
                 label = "aiTestState",
             ) { st ->

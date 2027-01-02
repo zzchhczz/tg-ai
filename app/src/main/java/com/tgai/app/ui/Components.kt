@@ -3,7 +3,6 @@ package com.tgai.app.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -191,7 +190,7 @@ fun GlassBackgroundInternal(
 
     val blurSetting = LocalBackgroundBlur.current
     // Frosted glass always blurs the user's background like frozen glass, even if the slider is at 0.
-    val effectiveBlur = if (c.isFrosted) maxOf(blurSetting, 14f) else blurSetting
+    val effectiveBlur = if (c.isFrosted) maxOf(blurSetting, 20f) else blurSetting
 
     Box(
         modifier = modifier
@@ -339,48 +338,73 @@ fun GlassBackgroundInternal(
             }
         }
 
-        // Layer C — frost crystals for Frosted Glass: milky haze, fine ice specks and crystal needles.
+        // Layer C — smooth frosted glass haze: milky mist and soft light sweeps (like blurred glass).
         if (c.isFrosted) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .graphicsLayer {
                         val d = drift()
-                        translationX = -d * 6.dp.toPx()
-                        translationY = d * 4.dp.toPx()
+                        translationX = -d * 8.dp.toPx()
+                        translationY = d * 6.dp.toPx()
                     },
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     val w = size.width
                     val h = size.height
+                    // Soft milky sheet across the whole background.
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.10f),
+                                Color.White.copy(alpha = 0.03f),
+                                Color.White.copy(alpha = 0.07f),
+                            ),
+                            startY = 0f,
+                            endY = h,
+                        ),
+                    )
+                    // Two diffused light blobs, like out-of-focus highlights behind frosted glass.
+                    val r1 = w * 0.9f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.14f),
+                                Color.White.copy(alpha = 0.04f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(w * 0.22f, h * 0.18f),
+                            radius = r1,
+                        ),
+                        radius = r1,
+                        center = Offset(w * 0.22f, h * 0.18f),
+                    )
+                    val r2 = w * 0.8f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                animGlowB.copy(alpha = 0.20f),
+                                animGlowB.copy(alpha = 0.05f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(w * 0.85f, h * 0.72f),
+                            radius = r2,
+                        ),
+                        radius = r2,
+                        center = Offset(w * 0.85f, h * 0.72f),
+                    )
+                    // Smooth diagonal sheen across the glass.
                     drawRect(
                         brush = Brush.linearGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.13f),
-                                Color.White.copy(alpha = 0.02f),
-                                Color.White.copy(alpha = 0.09f),
+                                Color.White.copy(alpha = 0.10f),
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.05f),
                             ),
                             start = Offset(0f, 0f),
-                            end = Offset(w, h),
+                            end = Offset(w, h * 1.1f),
                         ),
                     )
-                    for (i in 0 until 170) {
-                        val x = ((i * 7919 + 31) % 1000) / 1000f * w
-                        val y = ((i * 104729 + 17) % 1000) / 1000f * h
-                        val r = (0.7f + ((i * 13) % 5) * 0.55f) * density
-                        val a = 0.05f + 0.11f * (((i * 7) % 11) / 11f)
-                        drawCircle(Color.White.copy(alpha = a), radius = r, center = Offset(x, y))
-                        if (i % 8 == 0) {
-                            val dir = if (i % 16 == 0) 1f else -1f
-                            drawLine(
-                                color = Color.White.copy(alpha = a * 0.85f),
-                                start = Offset(x, y),
-                                end = Offset(x + dir * 15f * density, y + 20f * density),
-                                strokeWidth = 0.9f * density,
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -410,7 +434,6 @@ fun GlassCard(
     val borderMid by animateColorAsState(c.cardBorder, tween(420), label = "cardBorder")
     val borderSoft by animateColorAsState(c.cardBorderSoft, tween(420), label = "cardBorderSoft")
     var base = modifier
-        .animateContentSize(animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f))
         .graphicsLayer {
             scaleX = pressScale
             scaleY = pressScale
@@ -585,6 +608,8 @@ fun PrimaryButton(
                 fontWeight = FontWeight.SemiBold,
                 color = c.onAccent,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -636,6 +661,8 @@ fun SecondaryButton(
                 style = MaterialTheme.typography.labelLarge,
                 color = c.textPrimary,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

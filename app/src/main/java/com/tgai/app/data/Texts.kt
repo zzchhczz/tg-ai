@@ -69,7 +69,7 @@ private fun buildRu(): Map<String, String> = mapOf(
     "style_frosted" to "Frosted Glass",
     "style_minimal_desc" to "Тёмные поверхности, полностью окрашенные выбранной палитрой: фон, карточки, поля и навигация.",
     "style_glass_desc" to "Полупрозрачные стеклянные карточки, цветные блики и тонкие светящиеся кромки.",
-    "style_frosted_desc" to "Настоящее морозное стекло: прозрачные ледяные панели с размытием, морозной дымкой и кристалликами поверх твоего фона.",
+    "style_frosted_desc" to "Настоящее морозное стекло: мягкое размытие фона, молочная дымка и тонкая светлая кромка панелей — как матовое стекло на фото.",
     "welcome_feature_1_title" to "Отвечает как ты",
     "welcome_feature_1_desc" to "Случайная пауза, «печатает…» и изучение твоих сообщений — без роботов.",
     "welcome_feature_2_title" to "Любая модель",
@@ -504,7 +504,7 @@ private fun buildRu(): Map<String, String> = mapOf(
     "more_reset_confirm_title" to "Сбросить всё?",
     "more_reset_confirm_desc" to "Настройки, API-ключ, выбранные чаты и оформление будут удалены. Аккаунт Telegram останется в системе.",
     "more_about_title" to "О приложении",
-    "more_about_desc" to "TG AI 1.1.0 · бесплатно · без рекламы и аналитики · лицензия GPL-3.0-or-later. Исходники: github.com/zzchhczz/tg-ai",
+    "more_about_desc" to "TG AI 1.2.0 · бесплатно · без рекламы и аналитики · лицензия GPL-3.0-or-later. Исходники: github.com/zzchhczz/tg-ai",
     "more_risk_title" to "Помни о рисках",
     "more_risk_desc" to "Автоматизация личного аккаунта — серая зона правил Telegram. Не спамь, не задирай лимиты и шанс ответов: за это могут ограничить аккаунт.",
 
@@ -578,7 +578,7 @@ private fun buildEn(): Map<String, String> = mapOf(
     "style_frosted" to "Frosted Glass",
     "style_minimal_desc" to "Dark surfaces fully tinted by the chosen palette: background, cards, fields and navigation.",
     "style_glass_desc" to "Translucent glass cards, luminous orbs and soft specular edges.",
-    "style_frosted_desc" to "Real frozen glass: translucent icy panes with blur, frost haze and crystals over your own background.",
+    "style_frosted_desc" to "Real frosted glass: soft background blur, milky haze and thin bright pane rims — like frosted glass in the reference.",
     "welcome_feature_1_title" to "Replies like you",
     "welcome_feature_1_desc" to "Random delay, typing pause and learning from your own messages — no robot vibes.",
     "welcome_feature_2_title" to "Any model",
@@ -1004,7 +1004,7 @@ private fun buildEn(): Map<String, String> = mapOf(
     "more_reset_confirm_title" to "Reset everything?",
     "more_reset_confirm_desc" to "Settings, API key, chosen chats and appearance will be deleted. The Telegram account stays signed in.",
     "more_about_title" to "About",
-    "more_about_desc" to "TG AI 1.1.0 · free · no ads or analytics · GPL-3.0-or-later. Source: github.com/zzchhczz/tg-ai",
+    "more_about_desc" to "TG AI 1.2.0 · free · no ads or analytics · GPL-3.0-or-later. Source: github.com/zzchhczz/tg-ai",
     "more_risk_title" to "Know the risks",
     "more_risk_desc" to "Automating a personal account is a grey area of Telegram rules. Do not spam, do not max out limits and reply chance: your account may be restricted.",
 
@@ -1179,7 +1179,7 @@ private fun guideRu(): List<GuidePage> = listOf(
         iconKey = "palette",
         lines = listOf(
             "Вкладка «Стиль» меняет всё приложение на лету:",
-            "• Три темы: Minimal (тёмная, вся палитра окрашивает фон, карточки и навигацию), Liquid Glass (прозрачное жидкое стекло с бликами), Frosted Glass (настоящее морозное стекло: прозрачные панели с размытием, дымкой и кристалликами).",
+            "• Три темы: Minimal (тёмная, вся палитра окрашивает фон, карточки и навигацию), Liquid Glass (прозрачное жидкое стекло с бликами), Frosted Glass (настоящее морозное стекло: мягкое размытие, молочная дымка и тонкая светлая кромка).",
             "• 10 палитр и свой цвет акцента (HEX) — в Minimal палитра меняет весь интерфейс, а не только кнопки.",
             "• Своя картинка фона, размытие фона (0–40) и затемнение — в Frosted Glass фон дополнительно размывается автоматически, как замороженное стекло.",
             "• Анимации на каждое действие: тумблеры, кнопки, переключение вкладок и экранов, появление карточек и результатов.",
@@ -1343,7 +1343,7 @@ private fun guideEn(): List<GuidePage> = listOf(
         iconKey = "palette",
         lines = listOf(
             "The Style tab changes the whole app live:",
-            "• Three themes: Minimal (dark, the whole palette tints background, cards and navigation), Liquid Glass (clear liquid glass with orbs), Frosted Glass (real frozen glass: translucent panes with blur, haze and ice crystals).",
+            "• Three themes: Minimal (dark, the whole palette tints background, cards and navigation), Liquid Glass (clear liquid glass with orbs), Frosted Glass (real frosted glass: soft blur, milky haze and a thin bright rim).",
             "• 10 palettes and a custom accent colour (HEX) — in Minimal the palette changes the whole UI, not just buttons.",
             "• Your own background picture, background blur (0–40) and dim — in Frosted Glass the background is blurred automatically like frozen glass.",
             "• Animations on every action: switches, buttons, tab and screen changes, cards and results appearing.",
