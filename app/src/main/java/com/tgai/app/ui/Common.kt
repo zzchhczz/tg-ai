@@ -236,7 +236,7 @@ fun Reveal(
 ) {
     val animations = LocalAnimationsEnabled.current
     if (!animations) {
-        Box(modifier = modifier.fillMaxWidth()) { content() }
+        Column(modifier = modifier.fillMaxWidth()) { content() }
         return
     }
     var visible by remember { mutableStateOf(false) }
@@ -248,7 +248,7 @@ fun Reveal(
         enter = fadeIn(tween(240, delayMillis = delay)) +
             expandVertically(tween(320, delayMillis = delay), expandFrom = Alignment.Top),
     ) {
-        Box(Modifier.fillMaxWidth()) { content() }
+        Column(Modifier.fillMaxWidth()) { content() }
     }
 }
 

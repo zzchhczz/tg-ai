@@ -504,7 +504,7 @@ private fun buildRu(): Map<String, String> = mapOf(
     "more_reset_confirm_title" to "Сбросить всё?",
     "more_reset_confirm_desc" to "Настройки, API-ключ, выбранные чаты и оформление будут удалены. Аккаунт Telegram останется в системе.",
     "more_about_title" to "О приложении",
-    "more_about_desc" to "TG AI 1.2.0 · бесплатно · без рекламы и аналитики · лицензия GPL-3.0-or-later. Исходники: github.com/zzchhczz/tg-ai",
+    "more_about_desc" to "TG AI 1.2.1 · бесплатно · без рекламы и аналитики · лицензия GPL-3.0-or-later. Исходники: github.com/zzchhczz/tg-ai",
     "more_risk_title" to "Помни о рисках",
     "more_risk_desc" to "Автоматизация личного аккаунта — серая зона правил Telegram. Не спамь, не задирай лимиты и шанс ответов: за это могут ограничить аккаунт.",
 
@@ -1004,7 +1004,7 @@ private fun buildEn(): Map<String, String> = mapOf(
     "more_reset_confirm_title" to "Reset everything?",
     "more_reset_confirm_desc" to "Settings, API key, chosen chats and appearance will be deleted. The Telegram account stays signed in.",
     "more_about_title" to "About",
-    "more_about_desc" to "TG AI 1.2.0 · free · no ads or analytics · GPL-3.0-or-later. Source: github.com/zzchhczz/tg-ai",
+    "more_about_desc" to "TG AI 1.2.1 · free · no ads or analytics · GPL-3.0-or-later. Source: github.com/zzchhczz/tg-ai",
     "more_risk_title" to "Know the risks",
     "more_risk_desc" to "Automating a personal account is a grey area of Telegram rules. Do not spam, do not max out limits and reply chance: your account may be restricted.",
 

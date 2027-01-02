@@ -1,7 +1,18 @@
 package com.tgai.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +54,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -182,26 +196,14 @@ fun GuideScreen(
                 }
             }
 
-            // Dots
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                repeat(pages.size) { i ->
-                    val active = i == pagerState.currentPage
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 3.dp)
-                            .height(7.dp)
-                            .width(if (active) 22.dp else 7.dp)
-                            .clip(CircleShape)
-                            .background(if (active) c.accent else c.cardBorderStrong),
-                    )
-                }
-            }
+            // Animated step dots
+            GuideDots(
+                count = pages.size,
+                current = pagerState.currentPage,
+                onSelect = { target ->
+                    scope.launch { pagerState.animateScrollToPage(target) }
+                },
+            )
 
             Row(
                 modifier = Modifier
@@ -229,6 +231,105 @@ fun GuideScreen(
                         }
                     },
                     modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideDots(
+    count: Int,
+    current: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val c = LocalGlassColors.current
+    val haptics = LocalHapticFeedback.current
+    val pill = RoundedCornerShape(50)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(count) { i ->
+            val active = i == current
+            val width by animateDpAsState(
+                targetValue = if (active) 26.dp else 8.dp,
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f),
+                label = "dotWidth$i",
+            )
+            val height by animateDpAsState(
+                targetValue = if (active) 10.dp else 8.dp,
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f),
+                label = "dotHeight$i",
+            )
+            val color by animateColorAsState(
+                targetValue = if (active) c.accent else c.cardBorderStrong,
+                animationSpec = tween(260),
+                label = "dotColor$i",
+            )
+            val pop by animateFloatAsState(
+                targetValue = if (active) 1f else 0.86f,
+                animationSpec = spring(dampingRatio = 0.4f, stiffness = 620f),
+                label = "dotPop$i",
+            )
+            val transition = rememberInfiniteTransition(label = "dotPulse$i")
+            val pulse by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1700, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "dotPulseValue$i",
+            )
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .width(width)
+                    .height(height)
+                    .clickable {
+                        if (!active) {
+                            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            onSelect(i)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (active) {
+                    // Expanding fading ring — keeps pulsing on the current step.
+                    Box(
+                        modifier = Modifier
+                            .width(width)
+                            .height(height)
+                            .graphicsLayer {
+                                scaleX = 1f + pulse * 0.95f
+                                scaleY = 1f + pulse * 0.55f
+                                alpha = (1f - pulse) * 0.55f
+                            }
+                            .clip(pill)
+                            .background(c.accent),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(width)
+                        .height(height)
+                        .graphicsLayer {
+                            scaleX = pop
+                            scaleY = pop
+                        }
+                        .clip(pill)
+                        .background(color)
+                        .then(
+                            if (active) {
+                                Modifier.border(0.8.dp, c.specular.copy(alpha = 0.55f), pill)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
         }

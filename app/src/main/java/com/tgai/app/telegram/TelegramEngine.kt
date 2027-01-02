@@ -218,7 +218,7 @@ object TelegramEngine {
             "ru",
             Build.MODEL ?: "Android",
             "Android ${Build.VERSION.RELEASE}",
-            "TG AI 1.2.0",
+            "TG AI 1.2.1",
         )
         client?.send(params) { result ->
             if (result is TdApi.Error) {

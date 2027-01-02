@@ -9,13 +9,13 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/zzchhczz/tg-ai/releases/latest"><img src="https://img.shields.io/badge/СКАЧАТЬ-APK%201.2.0-171013?style=for-the-badge&logo=android&logoColor=ff4d6d" alt="Скачать APK 1.2.0"></a>
+  <a href="https://github.com/zzchhczz/tg-ai/releases/latest"><img src="https://img.shields.io/badge/СКАЧАТЬ-APK%201.2.1-171013?style=for-the-badge&logo=android&logoColor=ff4d6d" alt="Скачать APK 1.2.1"></a>
   <a href="https://github.com/zzchhczz/tg-ai/actions/workflows/build.yml"><img src="https://github.com/zzchhczz/tg-ai/actions/workflows/build.yml/badge.svg" alt="Сборка APK"></a>
   <br>
   <img src="https://img.shields.io/badge/KOTLIN-2.1.21-171013?style=for-the-badge&logo=kotlin&logoColor=f5e6e9" alt="Kotlin 2.1.21">
   <img src="https://img.shields.io/badge/COMPOSE-171013?style=for-the-badge&logo=jetpackcompose&logoColor=f5e6e9" alt="Jetpack Compose">
   <img src="https://img.shields.io/badge/ANDROID-8.0%2B-171013?style=for-the-badge&logo=android&logoColor=f5e6e9" alt="Android 8.0+">
-  <img src="https://img.shields.io/badge/VERSION-1.2.0-171013?style=for-the-badge&logo=git&logoColor=f5e6e9" alt="Версия 1.2.0">
+  <img src="https://img.shields.io/badge/VERSION-1.2.1-171013?style=for-the-badge&logo=git&logoColor=f5e6e9" alt="Версия 1.2.1">
   <img src="https://img.shields.io/badge/LICENSE-GPL--3.0--or--later-171013?style=for-the-badge&logo=opensourceinitiative&logoColor=f5e6e9" alt="Лицензия GPL-3.0-or-later">
 </p>
 
@@ -40,7 +40,7 @@
 
 ## 📥 Скачать
 
-Готовый APK: [**Releases → `TgAI-1.2.0.apk`**](https://github.com/zzchhczz/tg-ai/releases/latest) (версия 1.2.0, versionCode 3, ~22 МБ, Android 8.0+). Разреши установку из неизвестных источников и открой файл. Рядом лежат debug-сборка и `SHA256SUMS.txt`.
+Готовый APK: [**Releases → `TgAI-1.2.1.apk`**](https://github.com/zzchhczz/tg-ai/releases/latest) (версия 1.2.1, versionCode 4, ~22 МБ, Android 8.0+). Разреши установку из неизвестных источников и открой файл. Рядом лежат debug-сборка и `SHA256SUMS.txt`.
 
 При первом запуске выбери язык и тему, затем пройди приветственный гайд:
 
@@ -191,7 +191,7 @@ TG AI запускает ИИ-автоответчик внутри твоего
 
 ## ✅ Тесты
 
-Сборка и юнит-тесты идут в GitHub Actions; локальная сборка не нужна. **Релиз 1.2.0 ещё не проверялся на реальном устройстве** — CI только гоняет JVM-тесты и собирает APK, поэтому установи приложение и проверь вход в Telegram, кнопку проверки ИИ и реальные ответы на своём телефоне, прежде чем на него полагаться.
+Сборка и юнит-тесты идут в GitHub Actions; локальная сборка не нужна. **Релиз 1.2.1 ещё не проверялся на реальном устройстве** — CI только гоняет JVM-тесты и собирает APK, поэтому установи приложение и проверь вход в Telegram, кнопку проверки ИИ и реальные ответы на своём телефоне, прежде чем на него полагаться.
 
 `app/src/test/...` — 55 JVM-тестов: `BotLogicTest` (очистка ответов, стоп-слова, упоминания, расчёт задержек и печати, выученный контекст, персональные правила и правки, метки картинок, извлечение ссылок), `AiClientTest` (эндпоинты, сборка запросов OpenAI/OpenRouter/Gemini, vision-части, reasoning/thinking, разбор ответов и списков моделей), `AgentPlannerTest` (нечёткое сопоставление имён, разбор плана на нескольких человек, режим «всем»), `ImageGenClientTest` (сборка запросов и разбор ответов генерации картинок для всех трёх провайдеров), `ConfigTest` (совпадение ключей RU/EN, 9 страниц гайда, пресеты промптов, JSON-сериализация с правилами/правками/размытием, нормализация).
 

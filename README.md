@@ -9,13 +9,13 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/zzchhczz/tg-ai/releases/latest"><img src="https://img.shields.io/badge/DOWNLOAD-APK%201.2.0-171013?style=for-the-badge&logo=android&logoColor=ff4d6d" alt="Download APK 1.2.0"></a>
+  <a href="https://github.com/zzchhczz/tg-ai/releases/latest"><img src="https://img.shields.io/badge/DOWNLOAD-APK%201.2.1-171013?style=for-the-badge&logo=android&logoColor=ff4d6d" alt="Download APK 1.2.1"></a>
   <a href="https://github.com/zzchhczz/tg-ai/actions/workflows/build.yml"><img src="https://github.com/zzchhczz/tg-ai/actions/workflows/build.yml/badge.svg" alt="Build APK"></a>
   <br>
   <img src="https://img.shields.io/badge/KOTLIN-2.1.21-171013?style=for-the-badge&logo=kotlin&logoColor=f5e6e9" alt="Kotlin 2.1.21">
   <img src="https://img.shields.io/badge/COMPOSE-171013?style=for-the-badge&logo=jetpackcompose&logoColor=f5e6e9" alt="Jetpack Compose">
   <img src="https://img.shields.io/badge/ANDROID-8.0%2B-171013?style=for-the-badge&logo=android&logoColor=f5e6e9" alt="Android 8.0+">
-  <img src="https://img.shields.io/badge/VERSION-1.2.0-171013?style=for-the-badge&logo=git&logoColor=f5e6e9" alt="Version 1.2.0">
+  <img src="https://img.shields.io/badge/VERSION-1.2.1-171013?style=for-the-badge&logo=git&logoColor=f5e6e9" alt="Version 1.2.1">
   <img src="https://img.shields.io/badge/LICENSE-GPL--3.0--or--later-171013?style=for-the-badge&logo=opensourceinitiative&logoColor=f5e6e9" alt="License GPL-3.0-or-later">
 </p>
 
@@ -40,7 +40,7 @@
 
 ## 📥 Download
 
-Ready APK: [**Releases → `TgAI-1.2.0.apk`**](https://github.com/zzchhczz/tg-ai/releases/latest) (version 1.2.0, versionCode 3, ~22 MB, Android 8.0+). Allow installation from unknown sources and install. The debug build and `SHA256SUMS.txt` are attached next to it.
+Ready APK: [**Releases → `TgAI-1.2.1.apk`**](https://github.com/zzchhczz/tg-ai/releases/latest) (version 1.2.1, versionCode 4, ~22 MB, Android 8.0+). Allow installation from unknown sources and install. The debug build and `SHA256SUMS.txt` are attached next to it.
 
 On first launch choose the language and theme, then follow the welcome guide:
 
@@ -191,7 +191,7 @@ The **Model** row opens a searchable catalogue fetched from the provider (with p
 
 ## ✅ Tests
 
-Builds and unit tests run on GitHub Actions; no local build is required. **This 1.2.0 release has not been verified on a physical device yet** — CI only runs JVM tests and builds the APK, so install it and check Telegram login, the AI test button and real replies on your own phone before relying on it.
+Builds and unit tests run on GitHub Actions; no local build is required. **This 1.2.1 release has not been verified on a physical device yet** — CI only runs JVM tests and builds the APK, so install it and check Telegram login, the AI test button and real replies on your own phone before relying on it.
 
 `app/src/test/...` — 55 JVM tests: `BotLogicTest` (reply sanitizing, stop words, mentions, delay/typing math, learned context, personal rules and feedback, image tags, link extraction), `AiClientTest` (endpoints, OpenAI/OpenRouter/Gemini request builders, vision parts, reasoning/thinking config, response and model-list parsing), `AgentPlannerTest` (fuzzy name matching, multi-person plan parsing, “everyone” mode), `ImageGenClientTest` (image request builders and response parsing for all three providers), `ConfigTest` (RU/EN dictionary parity, 9 guide pages, prompt presets, JSON round-trips including rules/feedback/blur, normalization).
 

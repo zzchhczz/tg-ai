@@ -149,6 +149,8 @@ jobs:
           TG AI turns the old Go tg-ai userbot into a phone app: an AI auto-responder for your own Telegram account with a simple interface — no server, no terminal, no config files.
 
           ### What's new in ${VERSION}
+          - **Fixed section layout for real** — staggered reveal blocks now stack their children in a Column (previously everything inside a reveal block was drawn on top of each other, which made labels and cards overlap on every screen).
+          - **Animated guide dots** — tutorial step indicators now spring-expand, pulse with a fading ring, change colour smoothly and can be tapped to jump to a step.
           - **Fixed text overlapping** — removed layout-shifting card/list animations, page switches now use non-overlapping push transitions, staggered sections expand instead of sliding over each other, and squeezed rows (account, permissions, rule cards, chat header, agent plan) were rebuilt so text and columns no longer stick together.
           - **Frosted Glass reworked** — smooth milky frosted panes with soft automatic background blur (20 dp minimum), diffused highlights and thin bright rims like the Glass Morphism reference; noisy crystal specks removed.
           - **Animations everywhere** — springy switches, buttons, cards, list items, dialogs, page/tab transitions, staggered section reveals and animated counters.
@@ -181,6 +183,8 @@ jobs:
           TG AI превращает старый Go-юзербот tg-ai в приложение для телефона: ИИ-автоответчик для твоего аккаунта Telegram с простым интерфейсом — без сервера, терминала и правки конфигов.
 
           ### Что нового в ${VERSION}
+          - **Починил вёрстку секций по-настоящему** — блоки каскадного появления теперь складывают содержимое в Column (раньше всё внутри блока рисовалось друг поверх друга, из-за чего заголовки и карточки налезали на всех экранах).
+          - **Анимированные точки-горошины в гайде** — индикаторы этапов теперь пружинисто растягиваются, пульсируют расходящимся кольцом, плавно меняют цвет, и по ним можно тапать для перехода к шагу.
           - **Починил наложение текста** — убраны сдвигающие вёрстку анимации карточек и списков, переключение страниц теперь без наложения (push-переход), блоки раскрываются вместо наезда друг на друга, а сжатые строки (аккаунт, разрешения, карточки правил, шапка чата, план агента) перестроены — текст и столбцы больше не слипаются.
           - **Frosted Glass переработан** — мягкие молочные матовые панели с автоматическим размытием фона (минимум 20 dp), рассеянными бликами и тонкой светлой кромкой, как на референсе Glass Morphism; шумные «кристаллики» убраны.
           - **Анимации на каждое действие** — пружинные тумблеры, кнопки, карточки, элементы списков, диалоги, переходы вкладок и экранов, каскадное появление блоков и анимированные счётчики.
