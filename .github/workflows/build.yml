@@ -149,18 +149,15 @@ jobs:
           TG AI turns the old Go tg-ai userbot into a phone app: an AI auto-responder for your own Telegram account with a simple interface — no server, no terminal, no config files.
 
           ### What's new in ${VERSION}
-          - **Fixed section layout for real** — staggered reveal blocks now stack their children in a Column (previously everything inside a reveal block was drawn on top of each other, which made labels and cards overlap on every screen).
-          - **Animated guide dots** — tutorial step indicators now spring-expand, pulse with a fading ring, change colour smoothly and can be tapped to jump to a step.
-          - **Fixed text overlapping** — removed layout-shifting card/list animations, page switches now use non-overlapping push transitions, staggered sections expand instead of sliding over each other, and squeezed rows (account, permissions, rule cards, chat header, agent plan) were rebuilt so text and columns no longer stick together.
-          - **Frosted Glass reworked** — smooth milky frosted panes with soft automatic background blur (20 dp minimum), diffused highlights and thin bright rims like the Glass Morphism reference; noisy crystal specks removed.
-          - **Animations everywhere** — springy switches, buttons, cards, list items, dialogs, page/tab transitions, staggered section reveals and animated counters.
-          - **Real Frosted Glass** — dark translucent frozen panes with automatic background blur, frost haze and ice crystals; your own background picture with adjustable blur and dim.
-          - **Palette tints the whole UI** — in Minimal the chosen colour changes backgrounds, cards, fields and navigation, not just buttons.
-          - **Personal instructions** — per chat or by name/@username (smart recognition with cases and typos), works in private chats and groups.
-          - **My chats & AI fixes** — open any selected chat, read its last 50 messages (load more up to 1000), see AI-marked messages; edit them in Telegram, delete them or save a correction rule for the bot.
-          - **AI agent** — one instruction for several people: fuzzy name matching, editable plan, “write to everyone in the list” mode.
-          - **Image generation** — the bot can draw a picture and send it as a photo (OpenAI-compatible, Gemini image models, OpenRouter image modality).
-          - **No more low slider limits** — delays, hourly limit, history, study and samples up to 1000 (0 = unlimited / instant), with − / + buttons for precise tuning.
+          - **Battery optimisation status** — the app detects whether battery optimisation is disabled, shows a granted/limited badge and refreshes it when you return from settings; the button asks Android to allow unrestricted background work.
+          - **Image model picker** — choosing a picture-generation model now works through the same searchable picker as text models (presets + live catalog filtered to image-capable models + custom id).
+          - **Login screen fixed** — the “Done” and “Log out” buttons no longer overlap each other or the account card.
+          - **Chat avatars** — real Telegram profile photos are downloaded and cached in the chat picker, “My chats”, chat threads, persona chat list and agent plan; a letter bubble is shown as fallback.
+          - **Group chat colours** — every participant's message in a group thread is highlighted with a gradient and a coloured name based on the dominant hue of their avatar (deterministic colour if there is no avatar).
+          - **Photos in “My chats”** — images sent in chats are now visible in the thread: each photo is downloaded lazily from TDLib and shown above its caption.
+          - **Agent fixes** — the agent now knows “Избранное” / Saved Messages, understands plural/case names, survives plain-text (non-JSON) replies and uses a larger token budget for planning.
+          - **Personal personas** — a dedicated persona settings dialog: each person or chat can have its own system prompt (replaces the general one), additional prompt and personal instruction; several names can be listed with commas.
+          - **Guide text is immediate** — tutorial text is fully visible at once without the unfolding/expanding animation.
 
           ### Install
           1. Download **\`TgAI-${VERSION}.apk\`** below (the file without “-debug”).
@@ -183,18 +180,15 @@ jobs:
           TG AI превращает старый Go-юзербот tg-ai в приложение для телефона: ИИ-автоответчик для твоего аккаунта Telegram с простым интерфейсом — без сервера, терминала и правки конфигов.
 
           ### Что нового в ${VERSION}
-          - **Починил вёрстку секций по-настоящему** — блоки каскадного появления теперь складывают содержимое в Column (раньше всё внутри блока рисовалось друг поверх друга, из-за чего заголовки и карточки налезали на всех экранах).
-          - **Анимированные точки-горошины в гайде** — индикаторы этапов теперь пружинисто растягиваются, пульсируют расходящимся кольцом, плавно меняют цвет, и по ним можно тапать для перехода к шагу.
-          - **Починил наложение текста** — убраны сдвигающие вёрстку анимации карточек и списков, переключение страниц теперь без наложения (push-переход), блоки раскрываются вместо наезда друг на друга, а сжатые строки (аккаунт, разрешения, карточки правил, шапка чата, план агента) перестроены — текст и столбцы больше не слипаются.
-          - **Frosted Glass переработан** — мягкие молочные матовые панели с автоматическим размытием фона (минимум 20 dp), рассеянными бликами и тонкой светлой кромкой, как на референсе Glass Morphism; шумные «кристаллики» убраны.
-          - **Анимации на каждое действие** — пружинные тумблеры, кнопки, карточки, элементы списков, диалоги, переходы вкладок и экранов, каскадное появление блоков и анимированные счётчики.
-          - **Настоящее Frosted Glass** — тёмные прозрачные ледяные панели с автоматическим размытием фона, морозной дымкой и кристалликами; своя картинка фона с настраиваемым размытием и затемнением.
-          - **Палитра окрашивает весь интерфейс** — в Minimal выбранный цвет меняет фон, карточки, поля и навигацию, а не только кнопки.
-          - **Персональные инструкции** — по чату или по имени/@нику (умное распознавание с падежами и опечатками), работают в личке и группах.
-          - **Мои чаты и правки ИИ** — открой выбранный чат, прочитай последние 50 сообщений (догрузка до 1000), увидь помеченные ИИ сообщения; исправь их в Telegram, удали или сохрани правку-правило для бота.
-          - **ИИ-агент** — одна инструкция для нескольких людей: нечёткое сопоставление имён, редактируемый план, режим «написать всем из списка».
-          - **Генерация картинок** — бот может нарисовать картинку и прислать её фото (OpenAI-совместимый API, image-модели Gemini, image-модальность OpenRouter).
-          - **Больше никаких низких лимитов** — задержки, лимит в час, история, изучение и примеры до 1000 (0 = без ограничения / мгновенно), рядом кнопки − и + для точной настройки.
+          - **Статус оптимизации батареи** — приложение определяет, отключена ли оптимизация, показывает статус «разрешено/ограничено» и обновляет его при возврате из настроек; кнопка сразу просит Android разрешить работу в фоне.
+          - **Меню выбора модели для картинок** — выбор модели генерации теперь через такой же поисковый пикер, как для текста (пресеты + живой каталог с фильтром image-моделей + своя модель).
+          - **Экран входа исправлен** — кнопки «Готово» и «Выйти из аккаунта» больше не налезают друг на друга и на карточку аккаунта.
+          - **Аватарки чатов** — реальные фото профилей Telegram скачиваются и кешируются в выборе чатов, «Моих чатах», шапке и списке сообщений, списке чатов персоны и плане агента; пока фото нет — буква-заглушка.
+          - **Цвета участников в группах** — каждое сообщение участника в групповом чате подсвечивается градиентом и цветом имени по преобладающему оттенку его аватарки (если аватарки нет — стабильный цвет).
+          - **Картинки в «Моих чатах»** — фото из переписки теперь видны в чате: каждое изображение лениво скачивается из TDLib и показывается над подписью.
+          - **Исправления ИИ-агента** — агент теперь знает «Избранное» / Saved Messages, понимает имена в падежах, справляется с ответом обычным текстом вместо JSON и получает больший лимит токенов на планирование.
+          - **Персональные персоны** — отдельное меню настройки: у каждого человека или чата свой системный промпт (заменяет общий), дополнительный промпт и личная инструкция; несколько имён можно перечислить через запятую.
+          - **Текст гайда сразу виден** — в стартовом гайде текст больше не «разворачивается» анимацией, а отображается сразу целиком.
 
           ### Установка
           1. Скачай **\`TgAI-${VERSION}.apk\`** ниже (файл без «-debug»).
