@@ -587,29 +587,31 @@ object TelegramEngine {
      * Picks a preview-sized image file for a message (photo or image document) so the in-app
      * chat thread can render it. Returns null for messages without an image.
      */
-    fun messageImagePreviewFileId(message: TdApi.Message): Int? = when (val content = message.content) {
-        is TdApi.MessagePhoto -> {
-            val sizes = content.photo?.sizes ?: return null
-            val downloaded = sizes.firstOrNull {
-                it.photo?.local?.isDownloadingCompleted == true && !it.photo?.local?.path.isNullOrBlank()
+    fun messageImagePreviewFileId(message: TdApi.Message): Int? {
+        return when (val content = message.content) {
+            is TdApi.MessagePhoto -> {
+                val sizes = content.photo?.sizes ?: return null
+                val downloaded = sizes.firstOrNull {
+                    it.photo?.local?.isDownloadingCompleted == true && !it.photo?.local?.path.isNullOrBlank()
+                }
+                if (downloaded?.photo != null) {
+                    downloaded.photo.id
+                } else {
+                    val candidates = sizes.filter { it.photo != null && it.photo.id != 0 && it.width > 0 && it.height > 0 }
+                    val target = candidates
+                        .filter { maxOf(it.width, it.height) >= 640 }
+                        .minByOrNull { it.width.toLong() * it.height.toLong() }
+                        ?: candidates.maxByOrNull { it.width.toLong() * it.height.toLong() }
+                    target?.photo?.id
+                }
             }
-            if (downloaded?.photo != null) {
-                downloaded.photo.id
-            } else {
-                val candidates = sizes.filter { it.photo != null && it.photo.id != 0 && it.width > 0 && it.height > 0 }
-                val target = candidates
-                    .filter { maxOf(it.width, it.height) >= 640 }
-                    .minByOrNull { it.width.toLong() * it.height.toLong() }
-                    ?: candidates.maxByOrNull { it.width.toLong() * it.height.toLong() }
-                target?.photo?.id
+            is TdApi.MessageDocument -> {
+                val document = content.document ?: return null
+                if (!document.mimeType.orEmpty().startsWith("image/")) return null
+                document.document?.id?.takeIf { it != 0 }
             }
+            else -> null
         }
-        is TdApi.MessageDocument -> {
-            val document = content.document ?: return null
-            if (!document.mimeType.orEmpty().startsWith("image/")) return null
-            document.document?.id?.takeIf { it != 0 }
-        }
-        else -> null
     }
 
     /** Downloads a TDLib file by id and returns its local path (null on failure/timeout). */
