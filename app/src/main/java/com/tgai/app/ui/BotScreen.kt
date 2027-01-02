@@ -6,7 +6,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -68,6 +73,12 @@ private fun hasNotificationPermission(context: Context): Boolean {
     return ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 }
 
+private fun isBatteryOptimizationIgnored(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+    val powerManager = context.getSystemService(PowerManager::class.java) ?: return false
+    return powerManager.isIgnoringBatteryOptimizations(context.packageName)
+}
+
 @Composable
 fun BotScreen(
     vm: AppViewModel,
@@ -91,6 +102,18 @@ fun BotScreen(
         notifGranted = granted
     }
     LaunchedEffect(Unit) { notifGranted = hasNotificationPermission(context) }
+
+    var batteryIgnored by remember { mutableStateOf(isBatteryOptimizationIgnored(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                batteryIgnored = isBatteryOptimizationIgnored(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val telegramDone = ready != null
     val aiDone = vm.ai.isConfigured
@@ -436,27 +459,43 @@ fun BotScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            SecondaryButton(
-                text = t("perm_battery_open"),
-                onClick = {
-                    val opened = runCatching {
-                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                        true
-                    }.getOrDefault(false)
-                    if (!opened) {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.parse("package:${context.packageName}"),
-                                ),
-                            )
+            if (batteryIgnored) {
+                PillBadge(text = t("perm_battery_granted"), color = c.success)
+            } else {
+                InfoNote(text = t("perm_battery_limited"), tint = c.danger)
+                Spacer(Modifier.height(4.dp))
+                SecondaryButton(
+                    text = t("perm_battery_open"),
+                    onClick = {
+                        val request = Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:${context.packageName}"),
+                        )
+                        val opened = runCatching {
+                            context.startActivity(request)
+                            true
+                        }.getOrDefault(false)
+                        if (!opened) {
+                            val openedList = runCatching {
+                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                true
+                            }.getOrDefault(false)
+                            if (!openedList) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.parse("package:${context.packageName}"),
+                                        ),
+                                    )
+                                }
+                            }
                         }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                compact = true,
-            )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = true,
+                )
+            }
         }
         Spacer(Modifier.height(14.dp))
         }

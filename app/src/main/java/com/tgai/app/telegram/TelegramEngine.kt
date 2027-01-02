@@ -218,7 +218,7 @@ object TelegramEngine {
             "ru",
             Build.MODEL ?: "Android",
             "Android ${Build.VERSION.RELEASE}",
-            "TG AI 1.2.1",
+            "TG AI 1.3.0",
         )
         client?.send(params) { result ->
             if (result is TdApi.Error) {
@@ -543,6 +543,93 @@ object TelegramEngine {
         val file = imageFileFromMessage(message, maxBytes) ?: return null
         val path = ensureFileDownloaded(file) ?: return null
         return ImageTools.fileToDataUrl(path, maxBytes)
+    }
+
+    /** File id of a small avatar for a chat (private chat uses the person's profile photo). */
+    fun chatAvatarFileId(chatId: Long): Int? {
+        val chat = chats[chatId] ?: return null
+        val photo = chat.photo ?: return null
+        val small = photo.small?.id ?: 0
+        if (small != 0) return small
+        val big = photo.big?.id ?: 0
+        return if (big != 0) big else null
+    }
+
+    /** File id of a person's profile avatar. */
+    fun userAvatarFileId(userId: Long): Int? {
+        val user = users[userId] ?: return null
+        val photo = user.profilePhoto ?: return null
+        val small = photo.small?.id ?: 0
+        if (small != 0) return small
+        val big = photo.big?.id ?: 0
+        return if (big != 0) big else null
+    }
+
+    suspend fun chatAvatarPath(chatId: Long): String? {
+        val chat = getChat(chatId) ?: return null
+        val photo = chat.photo ?: return null
+        val fileId = photo.small?.id?.takeIf { it != 0 }
+            ?: photo.big?.id?.takeIf { it != 0 }
+            ?: return null
+        return downloadFileById(fileId, 20_000)
+    }
+
+    suspend fun userAvatarPath(userId: Long): String? {
+        val user = getUser(userId) ?: return null
+        val photo = user.profilePhoto ?: return null
+        val fileId = photo.small?.id?.takeIf { it != 0 }
+            ?: photo.big?.id?.takeIf { it != 0 }
+            ?: return null
+        return downloadFileById(fileId, 20_000)
+    }
+
+    /**
+     * Picks a preview-sized image file for a message (photo or image document) so the in-app
+     * chat thread can render it. Returns null for messages without an image.
+     */
+    fun messageImagePreviewFileId(message: TdApi.Message): Int? = when (val content = message.content) {
+        is TdApi.MessagePhoto -> {
+            val sizes = content.photo?.sizes ?: return null
+            val downloaded = sizes.firstOrNull {
+                it.photo?.local?.isDownloadingCompleted == true && !it.photo?.local?.path.isNullOrBlank()
+            }
+            if (downloaded?.photo != null) {
+                downloaded.photo.id
+            } else {
+                val candidates = sizes.filter { it.photo != null && it.photo.id != 0 && it.width > 0 && it.height > 0 }
+                val target = candidates
+                    .filter { maxOf(it.width, it.height) >= 640 }
+                    .minByOrNull { it.width.toLong() * it.height.toLong() }
+                    ?: candidates.maxByOrNull { it.width.toLong() * it.height.toLong() }
+                target?.photo?.id
+            }
+        }
+        is TdApi.MessageDocument -> {
+            val document = content.document ?: return null
+            if (!document.mimeType.orEmpty().startsWith("image/")) return null
+            document.document?.id?.takeIf { it != 0 }
+        }
+        else -> null
+    }
+
+    /** Downloads a TDLib file by id and returns its local path (null on failure/timeout). */
+    suspend fun downloadFileById(fileId: Int, timeoutMs: Long = 30_000): String? {
+        if (fileId == 0) return null
+        val deferred = CompletableDeferred<TdApi.File>()
+        fileWaiters[fileId] = deferred
+        val res = request(TdApi.DownloadFile(fileId, 1, 0, 0, true))
+        val updated = res as? TdApi.File
+        val readyPath = updated?.local
+            ?.takeIf { it.isDownloadingCompleted && !it.path.isNullOrBlank() }
+            ?.path
+        if (readyPath != null) {
+            fileWaiters.remove(fileId)
+            return readyPath
+        }
+        val done = withTimeoutOrNull(timeoutMs) { deferred.await() } ?: updated
+        fileWaiters.remove(fileId)
+        val local = done?.local
+        return if (local != null && local.isDownloadingCompleted) local.path?.takeIf { it.isNotBlank() } else null
     }
 
     private suspend fun ensureFileDownloaded(file: TdApi.File): String? {

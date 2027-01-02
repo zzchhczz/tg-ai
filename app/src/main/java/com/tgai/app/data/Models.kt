@@ -204,14 +204,20 @@ data class ChatRef(
     val id: Long,
     val title: String = "",
     val kind: ChatKind = ChatKind.UNKNOWN,
+    /** Virtual target for the account's own "Saved Messages" chat; never persisted in chat lists. */
+    val isSavedMessages: Boolean = false,
 ) {
     val isGroup: Boolean get() = kind.isGroup
 }
 
 /**
- * A personal instruction for a specific chat or for a person found by name.
+ * A personal persona / instruction for a specific chat or for a person (or several people,
+ * separated by commas) found by name.
  * [mode] = "chat" (bound to a chat id) or "name" (smart recognition by name / @username).
  * [scope] = "all" | "private" | "group".
+ * [systemPrompt] replaces the global system prompt for this person when non-blank.
+ * [extraPrompt] is appended only for this person.
+ * [instruction] is a short personal rule appended only for this person.
  */
 @Immutable
 data class PersonalRule(
@@ -222,9 +228,13 @@ data class PersonalRule(
     val instruction: String = "",
     val scope: String = "all",
     val enabled: Boolean = true,
+    val systemPrompt: String = "",
+    val extraPrompt: String = "",
 ) {
     val isNameMode: Boolean get() = mode == "name"
     val title: String get() = if (isNameMode) name.ifBlank { "?" } else chatId.toString()
+    val hasContent: Boolean
+        get() = instruction.isNotBlank() || systemPrompt.isNotBlank() || extraPrompt.isNotBlank()
 }
 
 /** A correction written from the chat thread: "don't reply like that, do it this way". */

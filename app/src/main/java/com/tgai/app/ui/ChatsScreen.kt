@@ -104,20 +104,11 @@ fun ChatsScreen(
                                     .padding(horizontal = 10.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(c.accent.copy(alpha = 0.15f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = ref.title.take(1).uppercase().ifBlank { "#" },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = c.accent,
-                                    )
-                                }
+                                ChatAvatar(
+                                    chatId = ref.id,
+                                    fallbackText = ref.title,
+                                    size = 34.dp,
+                                )
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -371,6 +362,14 @@ fun ChatsScreen(
                                     .padding(start = 11.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                if (!rule.isNameMode) {
+                                    ChatAvatar(
+                                        chatId = rule.chatId,
+                                        fallbackText = target,
+                                        size = 34.dp,
+                                    )
+                                    Spacer(Modifier.width(9.dp))
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = target,
@@ -388,14 +387,33 @@ fun ChatsScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = rule.instruction,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = c.textSecondary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    val rulePreview = rule.instruction.ifBlank {
+                                        rule.systemPrompt.ifBlank { rule.extraPrompt }
+                                    }
+                                    if (rulePreview.isNotBlank()) {
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = rulePreview,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.textSecondary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    val badges = buildList {
+                                        if (rule.systemPrompt.isNotBlank()) add(t("rule_badge_system"))
+                                        if (rule.extraPrompt.isNotBlank()) add(t("rule_badge_extra"))
+                                    }
+                                    if (badges.isNotEmpty()) {
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            text = badges.joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = c.success,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                                 GlassIconButton(
                                     icon = Icons.Rounded.Edit,

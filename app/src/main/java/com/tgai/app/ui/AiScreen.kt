@@ -82,6 +82,7 @@ fun AiScreen(vm: AppViewModel) {
     var showAdvanced by remember { mutableStateOf(false) }
     var showKey by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
+    var showImageModelPicker by remember { mutableStateOf(false) }
     var sandboxInput by remember { mutableStateOf("") }
     val selectedPreset = remember(bot.systemPrompt, lang) { detectPreset(bot.systemPrompt, lang) }
     val testState = vm.testState
@@ -462,30 +463,39 @@ fun AiScreen(vm: AppViewModel) {
                 exit = fadeOut(tween(140)) + shrinkVertically(tween(200)),
             ) {
                 Column {
-                    GlassTextField(
-                        value = ai.imageModel,
-                        onValueChange = { vm.updateAi(ai.copy(imageModel = it)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = t("ai_image_model"),
-                        placeholder = t("ai_image_model_placeholder", AiDefaults.imageModel(ai.provider)),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    InfoNote(text = t("ai_image_model_desc", AiDefaults.imageModel(ai.provider)))
-                    Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(c.surface)
+                            .border(0.8.dp, c.cardBorder, RoundedCornerShape(18.dp))
+                            .clickable { showImageModelPicker = true }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AiDefaults.imageModelPresets(ai.provider).forEach { preset ->
-                            SelectableChip(
-                                text = preset,
-                                selected = effectiveImageModel == preset,
-                                onClick = { vm.updateAi(ai.copy(imageModel = preset)) },
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = t("ai_image_model"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = c.textSecondary,
+                            )
+                            Text(
+                                text = effectiveImageModel.ifBlank { t("none") },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = c.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
+                    Spacer(Modifier.height(4.dp))
+                    InfoNote(text = t("ai_image_model_desc", AiDefaults.imageModel(ai.provider)))
                 }
             }
         }
@@ -581,6 +591,8 @@ fun AiScreen(vm: AppViewModel) {
                 step = 100,
                 onChange = { vm.updateBot(bot.copy(maxReplyChars = it)) },
             )
+            Spacer(Modifier.height(4.dp))
+            InfoNote(text = t("ai_personal_hint"))
         }
         Spacer(Modifier.height(16.dp))
         }
@@ -684,6 +696,9 @@ fun AiScreen(vm: AppViewModel) {
     }
 
     if (showModelPicker) {
-        ModelPickerDialog(vm = vm, onDismiss = { showModelPicker = false })
+        ModelPickerDialog(vm = vm, mode = ModelPickerMode.TEXT, onDismiss = { showModelPicker = false })
+    }
+    if (showImageModelPicker) {
+        ModelPickerDialog(vm = vm, mode = ModelPickerMode.IMAGE, onDismiss = { showImageModelPicker = false })
     }
 }

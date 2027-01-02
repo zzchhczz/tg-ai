@@ -145,7 +145,9 @@ object ConfigCodec {
                     .put("name", r.name)
                     .put("instruction", r.instruction)
                     .put("scope", r.scope)
-                    .put("enabled", r.enabled),
+                    .put("enabled", r.enabled)
+                    .put("systemPrompt", r.systemPrompt)
+                    .put("extraPrompt", r.extraPrompt),
             )
         }
         return arr
@@ -157,7 +159,9 @@ object ConfigCodec {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val instruction = o.optString("instruction", "")
-            if (instruction.isBlank()) continue
+            val systemPrompt = o.optString("systemPrompt", "")
+            val extraPrompt = o.optString("extraPrompt", "")
+            if (instruction.isBlank() && systemPrompt.isBlank() && extraPrompt.isBlank()) continue
             val mode = if (o.optString("mode", "chat") == "name") "name" else "chat"
             val scope = o.optString("scope", "all").let { if (it in listOf("all", "private", "group")) it else "all" }
             out.add(
@@ -169,6 +173,8 @@ object ConfigCodec {
                     instruction = instruction.trim(),
                     scope = scope,
                     enabled = o.optBoolean("enabled", true),
+                    systemPrompt = systemPrompt.trim(),
+                    extraPrompt = extraPrompt.trim(),
                 ),
             )
         }

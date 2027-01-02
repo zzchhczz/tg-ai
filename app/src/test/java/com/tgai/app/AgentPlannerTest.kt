@@ -66,13 +66,49 @@ class AgentPlannerTest {
     }
 
     @Test
-    fun fallbackTextUsedWhenModelReturnsGarbage() {
+    fun garbageResponseProducesEmptyPlanInsteadOfSendingInstruction() {
         val single = listOf(ChatRef(1, "Один", ChatKind.PRIVATE))
         val res = AgentPlanner.parsePlan("не json вообще", single, toAll = false, fallbackText = "напиши привет")
-        assertEquals(1, res.messages.size)
-        assertEquals("напиши привет", res.messages[0].text)
+        assertTrue(res.messages.isEmpty())
         val noContacts = AgentPlanner.parsePlan("не json", emptyList(), toAll = false, fallbackText = "x")
         assertTrue(noContacts.messages.isEmpty())
+    }
+
+    @Test
+    fun plainTextResponseIsUsedAsComposedMessageForMentionedContact() {
+        val res = AgentPlanner.parsePlan(
+            "привет, я опоздаю минут на 20",
+            contacts,
+            toAll = false,
+            fallbackText = "напиши Ане что опоздаю",
+        )
+        assertEquals(1, res.messages.size)
+        assertEquals(101L, res.messages[0].chatId)
+        assertEquals("привет, я опоздаю минут на 20", res.messages[0].text)
+    }
+
+    @Test
+    fun savedMessagesContactIsAvailableAndMatchedByName() {
+        val withSaved = contacts + ChatRef(555, "Избранное (Saved Messages)", ChatKind.PRIVATE, isSavedMessages = true)
+        val raw = """[{"name":"Избранное","message":"купить хлеб"}]"""
+        val res = AgentPlanner.parsePlan(raw, withSaved, toAll = false, fallbackText = "напиши в избранное купить хлеб")
+        assertEquals(1, res.messages.size)
+        assertEquals(555L, res.messages[0].chatId)
+        assertEquals("купить хлеб", res.messages[0].text)
+        val prompt = AgentPlanner.buildUserPrompt("напиши в избранное", withSaved, toAll = false, lang = "ru")
+        assertTrue(prompt.contains("\"type\":\"saved\""))
+        assertTrue(prompt.contains("Избранное"))
+        val allPrompt = AgentPlanner.buildUserPrompt("всем", withSaved, toAll = true, lang = "ru")
+        assertTrue(allPrompt.contains("кроме type saved"))
+    }
+
+    @Test
+    fun toAllDoesNotIncludeSavedMessagesTarget() {
+        val withSaved = contacts + ChatRef(555, "Избранное (Saved Messages)", ChatKind.PRIVATE, isSavedMessages = true)
+        val raw = """[{"name":"Аня","message":"привет всем"}]"""
+        val res = AgentPlanner.parsePlan(raw, withSaved, toAll = true, fallbackText = "x", allTargets = contacts)
+        assertEquals(contacts.size, res.messages.size)
+        assertFalse(res.messages.any { it.chatId == 555L })
     }
 
     @Test

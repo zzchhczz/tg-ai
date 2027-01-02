@@ -47,13 +47,46 @@ import com.tgai.app.data.AiDefaults
 import com.tgai.app.data.t
 import com.tgai.app.ui.theme.LocalGlassColors
 
+enum class ModelPickerMode { TEXT, IMAGE }
+
+/** Heuristic for filtering the live model catalog down to image-capable models. */
+fun looksLikeImageModel(modelId: String): Boolean {
+    val m = modelId.lowercase()
+    return listOf(
+        "image", "imagine", "dall-e", "gpt-image", "flux", "stable-diffusion", "sdxl",
+        "midjourney", "ideogram", "recraft", "seedream", "kandinsky", "photon", "sd3",
+        "diffusion", "imagen",
+    ).any { m.contains(it) }
+}
+
 @Composable
-fun ModelPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+fun ModelPickerDialog(
+    vm: AppViewModel,
+    mode: ModelPickerMode = ModelPickerMode.TEXT,
+    onDismiss: () -> Unit,
+) {
     val c = LocalGlassColors.current
     val ai = vm.ai
     val state = vm.modelsState
     var query by remember { mutableStateOf("") }
     val enter = remember { Animatable(0f) }
+    val selectedModel = if (mode == ModelPickerMode.IMAGE) {
+        ai.imageModel.trim().ifBlank { AiDefaults.imageModel(ai.provider) }
+    } else {
+        ai.model
+    }
+    val presets = if (mode == ModelPickerMode.IMAGE) {
+        AiDefaults.imageModelPresets(ai.provider)
+    } else {
+        AiDefaults.modelPresets(ai.provider)
+    }
+    fun applyModel(model: String) {
+        if (mode == ModelPickerMode.IMAGE) {
+            vm.updateAi(ai.copy(imageModel = model))
+        } else {
+            vm.updateAi(ai.copy(model = model))
+        }
+    }
     LaunchedEffect(Unit) {
         enter.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 380f))
     }
@@ -83,12 +116,15 @@ fun ModelPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = t("ai_model_picker_title"),
+                            text = t(
+                                if (mode == ModelPickerMode.IMAGE) "ai_image_model_picker_title"
+                                else "ai_model_picker_title",
+                            ),
                             style = MaterialTheme.typography.titleLarge,
                             color = c.textPrimary,
                         )
                         Text(
-                            text = ai.model,
+                            text = selectedModel,
                             style = MaterialTheme.typography.bodySmall,
                             color = c.accentSecondary,
                             maxLines = 1,
@@ -114,11 +150,11 @@ fun ModelPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 if (custom.isNotEmpty()) {
                     ModelRow(
                         model = custom,
-                        selected = custom == ai.model,
+                        selected = custom == selectedModel,
                         highlighted = true,
                         subtitle = t("ai_model_use_custom", custom),
                     ) {
-                        vm.updateAi(ai.copy(model = custom))
+                        applyModel(custom)
                         onDismiss()
                     }
                     Spacer(Modifier.height(8.dp))
@@ -140,8 +176,18 @@ fun ModelPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                             InfoNote(text = t("ai_model_fetch_fail") + " (" + state.warning + ")", tint = c.textTertiary)
                             Spacer(Modifier.height(4.dp))
                         }
-                        val filtered = state.models.filter { query.isBlank() || it.contains(query.trim(), ignoreCase = true) }
-                        if (filtered.isEmpty() && custom.isEmpty()) {
+                        val baseModels = if (mode == ModelPickerMode.IMAGE) {
+                            state.models.filter { looksLikeImageModel(it) }
+                        } else {
+                            state.models
+                        }
+                        val filtered = baseModels.filter {
+                            query.isBlank() || it.contains(query.trim(), ignoreCase = true)
+                        }
+                        val shownPresets = presets.filter {
+                            query.isBlank() || it.contains(query.trim(), ignoreCase = true)
+                        }
+                        if (filtered.isEmpty() && shownPresets.isEmpty() && custom.isEmpty()) {
                             EmptyStateCard(
                                 icon = Icons.Rounded.Close,
                                 title = t("ai_model_empty"),
@@ -154,7 +200,7 @@ fun ModelPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                 verticalArrangement = Arrangement.spacedBy(7.dp),
                                 contentPadding = PaddingValues(bottom = 16.dp),
                             ) {
-                                if (query.isBlank()) {
+                                if (shownPresets.isNotEmpty()) {
                                     item {
                                         Text(
                                             text = t("ai_model_presets").uppercase(),
@@ -163,17 +209,24 @@ fun ModelPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                             modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 2.dp),
                                         )
                                     }
-                                    val presets = AiDefaults.modelPresets(ai.provider)
-                                    items(presets, key = { "p_$it" }) { model ->
-                                        ModelRow(model = model, selected = model == ai.model, modifier = Modifier.animateItem()) {
-                                            vm.updateAi(ai.copy(model = model))
+                                    items(shownPresets, key = { "p_$it" }) { model ->
+                                        ModelRow(
+                                            model = model,
+                                            selected = model == selectedModel,
+                                            modifier = Modifier.animateItem(),
+                                        ) {
+                                            applyModel(model)
                                             onDismiss()
                                         }
                                     }
                                 }
                                 items(filtered, key = { "m_$it" }) { model ->
-                                    ModelRow(model = model, selected = model == ai.model, modifier = Modifier.animateItem()) {
-                                        vm.updateAi(ai.copy(model = model))
+                                    ModelRow(
+                                        model = model,
+                                        selected = model == selectedModel,
+                                        modifier = Modifier.animateItem(),
+                                    ) {
+                                        applyModel(model)
                                         onDismiss()
                                     }
                                 }

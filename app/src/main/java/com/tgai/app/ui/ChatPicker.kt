@@ -334,20 +334,12 @@ private fun PickerChatRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(c.accent.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = info.title.take(1).uppercase(),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = c.accent,
-            )
-        }
+        ChatAvatar(
+            chatId = info.id,
+            fallbackText = info.title,
+            size = 36.dp,
+            borderColor = if (selected) c.accent.copy(alpha = 0.6f) else null,
+        )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

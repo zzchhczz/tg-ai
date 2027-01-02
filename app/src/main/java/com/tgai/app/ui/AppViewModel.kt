@@ -21,6 +21,8 @@ import com.tgai.app.data.AiDefaults
 import com.tgai.app.data.AppPrefs
 import com.tgai.app.data.AppSettings
 import com.tgai.app.data.BotConfig
+import com.tgai.app.data.ChatKind
+import com.tgai.app.data.ChatRef
 import com.tgai.app.data.ConfigCodec
 import com.tgai.app.data.FeedbackNote
 import com.tgai.app.data.PaletteId
@@ -72,6 +74,9 @@ data class ThreadMessage(
     val isAi: Boolean,
     val sender: String,
     val date: Int,
+    val senderId: Long = 0L,
+    /** TDLib file id of the message image preview, if the message contains a photo/picture. */
+    val imageFileId: Int? = null,
 )
 
 sealed interface AgentState {
@@ -417,6 +422,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             for (m in messages.sortedBy { it.id }) {
                 val record = aiRecords[m.id]
                 val sender = if (m.isOutgoing) "" else runCatching { TelegramEngine.senderDisplayName(m) }.getOrDefault("")
+                val senderId = when (val s = m.senderId) {
+                    is TdApi.MessageSenderUser -> s.userId
+                    else -> 0L
+                }
+                val imageFileId = runCatching { TelegramEngine.messageImagePreviewFileId(m) }.getOrNull()
                 val text = if (record != null && record.text.isNotBlank() && m.isOutgoing) {
                     record.text
                 } else {
@@ -430,6 +440,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         isAi = record != null,
                         sender = sender,
                         date = m.date,
+                        senderId = senderId,
+                        imageFileId = imageFileId,
                     ),
                 )
             }
@@ -484,6 +496,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------- AI agent
 
+    /** Contacts available to the agent: selected chats plus the account's own Saved Messages. */
+    fun agentContacts(): List<ChatRef> {
+        val langNow = settings.language
+        val allowed = bot.allowedChats
+        val meId = (TelegramEngine.auth.value as? AuthState.Ready)?.userId ?: 0L
+        if (meId == 0L || allowed.any { it.id == meId }) return allowed
+        return allowed + ChatRef(
+            id = meId,
+            title = tr(langNow, "agent_saved_title") + " (Saved Messages)",
+            kind = ChatKind.PRIVATE,
+            isSavedMessages = true,
+        )
+    }
+
     fun resetAgent() {
         agentState = AgentState.Idle
     }
@@ -502,12 +528,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             agentState = AgentState.Error(tr(langNow, "agent_need_login"))
             return
         }
-        val contacts = bot.allowedChats
+        val allowedContacts = bot.allowedChats
+        val contacts = agentContacts()
         if (contacts.isEmpty()) {
             agentState = AgentState.Error(tr(langNow, "agent_contacts_empty"))
             return
         }
-        val cfg = ai
+        val cfg = ai.copy(
+            temperature = 0.3f,
+            maxTokens = maxOf(ai.maxTokens, 800),
+        )
         agentState = AgentState.Loading
         viewModelScope.launch {
             try {
@@ -517,9 +547,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     turns = listOf(ChatTurn("user", AgentPlanner.buildUserPrompt(instruction, contacts, toAll, langNow))),
                     timeoutMs = 90_000,
                 )
-                val parsed = AgentPlanner.parsePlan(result.text, contacts, toAll, instruction)
+                val parsed = AgentPlanner.parsePlan(
+                    raw = result.text,
+                    contacts = contacts,
+                    toAll = toAll,
+                    fallbackText = instruction,
+                    allTargets = allowedContacts,
+                )
                 agentState = if (parsed.messages.isEmpty()) {
-                    AgentState.Error(tr(langNow, "agent_no_plan"))
+                    AgentState.Error(
+                        if (parsed.unmatched.isNotEmpty()) {
+                            tr(langNow, "agent_no_plan") + " " + tr(langNow, "agent_unmatched", parsed.unmatched.joinToString(", "))
+                        } else {
+                            tr(langNow, "agent_no_plan")
+                        },
+                    )
                 } else {
                     AgentState.Ready(parsed.messages, parsed.unmatched)
                 }

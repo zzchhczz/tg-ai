@@ -1,5 +1,6 @@
 package com.tgai.app.ui
 
+import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -11,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +54,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,7 +64,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +78,8 @@ import com.tgai.app.data.LocalLang
 import com.tgai.app.data.t
 import com.tgai.app.data.tr
 import com.tgai.app.telegram.AuthState
+import com.tgai.app.telegram.AvatarStore
+import com.tgai.app.telegram.FileBitmapStore
 import com.tgai.app.telegram.TelegramEngine
 import com.tgai.app.ui.theme.LocalGlassColors
 import kotlinx.coroutines.launch
@@ -146,6 +154,8 @@ fun ChatThreadScreen(
                         size = 40.dp,
                         iconSize = 19.dp,
                     )
+                    Spacer(Modifier.width(8.dp))
+                    ChatAvatar(chatId = chatId, fallbackText = chatLabel, size = 38.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -205,6 +215,7 @@ fun ChatThreadScreen(
                             items(messages, key = { it.id }) { message ->
                                 ThreadBubble(
                                     message = message,
+                                    isGroupChat = isGroup,
                                     modifier = Modifier.animateItem(),
                                     onFix = { fixTarget = message },
                                     onDelete = { deleteTarget = message },
@@ -330,6 +341,7 @@ fun ChatThreadScreen(
 @Composable
 private fun ThreadBubble(
     message: ThreadMessage,
+    isGroupChat: Boolean,
     modifier: Modifier = Modifier,
     onFix: () -> Unit,
     onDelete: () -> Unit,
@@ -340,33 +352,70 @@ private fun ThreadBubble(
             SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(message.date * 1000L))
         }.getOrDefault("")
     }
+    // Dominant avatar colour of the participant for group messages.
+    val senderColor by produceState<Color?>(null, Triple(message.senderId, isGroupChat, message.isOutgoing)) {
+        if (isGroupChat && !message.isOutgoing && message.senderId != 0L) {
+            val argb = runCatching { AvatarStore.dominantColorForUser(message.senderId) }.getOrNull()
+            if (argb != null) value = Color(argb)
+        }
+    }
+    // Message photo decoded lazily from its TDLib file (only for visible list items).
+    val photo by produceState<Bitmap?>(FileBitmapStore.cached(message.imageFileId), message.imageFileId) {
+        val fileId = message.imageFileId
+        if (fileId != null && value == null) {
+            value = runCatching { FileBitmapStore.load(fileId) }.getOrNull()
+        }
+    }
     val bubbleShape = RoundedCornerShape(
         topStart = if (message.isOutgoing) 18.dp else 6.dp,
         topEnd = if (message.isOutgoing) 6.dp else 18.dp,
         bottomStart = 18.dp,
         bottomEnd = 18.dp,
     )
+    val tint = if (isGroupChat && !message.isOutgoing) senderColor else null
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = if (message.isOutgoing) Alignment.End else Alignment.Start,
     ) {
         if (!message.isOutgoing && message.sender.isNotBlank()) {
-            Text(
-                text = message.sender,
-                style = MaterialTheme.typography.labelSmall,
-                color = c.accentSecondary,
-                modifier = Modifier.padding(start = 6.dp, bottom = 2.dp),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 4.dp, bottom = 3.dp),
+            ) {
+                if (isGroupChat && message.senderId != 0L) {
+                    ChatAvatar(
+                        userId = message.senderId,
+                        fallbackText = message.sender,
+                        size = 22.dp,
+                        borderColor = tint?.copy(alpha = 0.7f),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    text = message.sender,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (tint != null) FontWeight.SemiBold else FontWeight.Normal,
+                    color = tint ?: c.accentSecondary,
+                )
+            }
         }
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.84f)
                 .clip(bubbleShape)
                 .then(
-                    if (message.isOutgoing) {
-                        Modifier.background(Brush.linearGradient(listOf(c.accent, c.accentSecondary)))
-                    } else {
-                        Modifier
+                    when {
+                        message.isOutgoing -> Modifier.background(
+                            Brush.linearGradient(listOf(c.accent, c.accentSecondary)),
+                        )
+                        tint != null -> Modifier
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(tint.copy(alpha = 0.46f), tint.copy(alpha = 0.16f)),
+                                ),
+                            )
+                            .border(1.dp, tint.copy(alpha = 0.65f), bubbleShape)
+                        else -> Modifier
                             .background(c.surfaceHigh)
                             .border(0.8.dp, c.cardBorder, bubbleShape)
                     },
@@ -407,11 +456,30 @@ private fun ThreadBubble(
                 }
                 Spacer(Modifier.height(3.dp))
             }
-            Text(
-                text = message.text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (message.isOutgoing) c.onAccent else c.textPrimary,
-            )
+            val bitmap = photo
+            val showText = message.text.isNotBlank() &&
+                !(bitmap != null && isImagePlaceholder(message.text))
+            if (bitmap != null) {
+                val ratio = (bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1))
+                    .coerceIn(0.72f, 1.9f)
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(ratio)
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+                if (showText) Spacer(Modifier.height(6.dp))
+            }
+            if (showText) {
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (message.isOutgoing) c.onAccent else c.textPrimary,
+                )
+            }
             if (!message.isAi) {
                 Spacer(Modifier.height(3.dp))
                 Text(
@@ -438,6 +506,11 @@ private fun ThreadBubble(
             Spacer(Modifier.height(2.dp))
         }
     }
+}
+
+private fun isImagePlaceholder(text: String): Boolean {
+    val t = text.trim().lowercase()
+    return t == "[фото]" || t == "[photo]" || t.startsWith("[файл") || t.startsWith("[file")
 }
 
 @Composable

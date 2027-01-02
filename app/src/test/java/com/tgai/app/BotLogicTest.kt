@@ -195,6 +195,29 @@ class BotLogicTest {
     }
 
     @Test
+    fun personalPersonaSupportsCustomSystemAndExtraPrompt() {
+        val rules = listOf(
+            com.tgai.app.data.PersonalRule(
+                id = "p1",
+                mode = "name",
+                name = "Аня, @anya",
+                instruction = "",
+                systemPrompt = "Ты — мой старый друг, отвечай дерзко",
+                extraPrompt = "говори про музыку и никогда про работу",
+            ),
+        )
+        val applicable = BotLogic.applicableRules(rules, 1, false, "Чат", "Аня", "привет")
+        assertEquals(1, applicable.size)
+        assertEquals("Ты — мой старый друг, отвечай дерзко", BotLogic.systemPromptOverride(applicable))
+        val block = BotLogic.personalBlockFor(applicable, emptyList(), 1, "ru")
+        assertTrue(block.contains("говори про музыку"))
+        val disabled = applicable.map { it.copy(enabled = false) }
+        assertEquals(null, BotLogic.systemPromptOverride(disabled))
+        val bySecondName = BotLogic.applicableRules(rules, 1, true, "Общий чат", "Иван", "@anya привет")
+        assertEquals(1, bySecondName.size)
+    }
+
+    @Test
     fun imageTagExtractionAndInstruction() {
         val (clean, prompt) = BotLogic.extractImageTag("Держи!\n[IMAGE: a cute orange cat on a windowsill]")
         assertEquals("Держи!", clean)

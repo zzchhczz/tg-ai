@@ -149,6 +149,8 @@ fun LoginScreen(
                 },
                 label = "loginState",
             ) { _ ->
+            // AnimatedContent lays out siblings in a Box, so every state must be a single child.
+            Column(modifier = Modifier.fillMaxWidth()) {
             when {
                 auth is AuthState.Ready -> {
                     val ready = auth as AuthState.Ready
@@ -438,6 +440,7 @@ fun LoginScreen(
                         )
                     }
                 }
+            }
             }
             }
             Spacer(Modifier.height(24.dp))

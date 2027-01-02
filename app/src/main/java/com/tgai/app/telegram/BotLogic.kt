@@ -133,7 +133,10 @@ object BotLogic {
         val scope = if (isGroup) "group" else "private"
         val haystack = listOf(chatTitle, senderName, messageText).joinToString(" ")
         return rules.filter { rule ->
-            if (!rule.enabled || rule.instruction.isBlank()) return@filter false
+            if (!rule.enabled) return@filter false
+            if (rule.instruction.isBlank() && rule.systemPrompt.isBlank() && rule.extraPrompt.isBlank()) {
+                return@filter false
+            }
             if (rule.scope != "all" && rule.scope != scope) return@filter false
             if (rule.isNameMode) {
                 AgentPlanner.textMentions(rule.name, haystack)
@@ -144,7 +147,14 @@ object BotLogic {
     }
 
     /**
-     * Builds the per-chat persona block: personal instructions for this contact plus
+     * A per-person system prompt override. Returns the last non-blank custom system prompt
+     * from the rules that apply to the current chat/sender, or null to use the global prompt.
+     */
+    fun systemPromptOverride(applicable: List<PersonalRule>): String? =
+        applicable.lastOrNull { it.systemPrompt.isNotBlank() && it.enabled }?.systemPrompt?.trim()
+
+    /**
+     * Builds the per-chat persona block: personal instructions, per-person extra prompt and
      * corrections written from the chat thread ("don't reply like that, do it this way").
      */
     fun personalBlock(
@@ -157,17 +167,36 @@ object BotLogic {
         messageText: String,
         lang: String,
     ): String {
-        val ru = lang != "en"
         val applicable = applicableRules(rules, chatId, isGroup, chatTitle, senderName, messageText)
+        return personalBlockFor(applicable, feedback, chatId, lang)
+    }
+
+    fun personalBlockFor(
+        applicable: List<PersonalRule>,
+        feedback: List<FeedbackNote>,
+        chatId: Long,
+        lang: String,
+    ): String {
+        val ru = lang != "en"
         val notes = feedback.filter { it.chatId == chatId && it.text.isNotBlank() }.takeLast(20)
+        val instructions = applicable.map { it.instruction.trim() }.filter { it.isNotEmpty() }
+        val extraPrompts = applicable.map { it.extraPrompt.trim() }.filter { it.isNotEmpty() }
         if (applicable.isEmpty() && notes.isEmpty()) return ""
         val b = StringBuilder()
-        if (applicable.isNotEmpty()) {
+        if (instructions.isNotEmpty()) {
             b.append(
                 if (ru) "[Личные инструкции — как отвечать этому человеку:]\n"
                 else "[Personal instructions — how to reply to this person:]\n",
             )
-            applicable.forEach { b.append("- ").append(it.instruction.trim()).append("\n") }
+            instructions.forEach { b.append("- ").append(it).append("\n") }
+        }
+        if (extraPrompts.isNotEmpty()) {
+            if (b.isNotEmpty()) b.append("\n")
+            b.append(
+                if (ru) "[Дополнительные правила для этого человека:]\n"
+                else "[Additional rules for this person:]\n",
+            )
+            extraPrompts.forEach { b.append("- ").append(it).append("\n") }
         }
         if (notes.isNotEmpty()) {
             if (b.isNotEmpty()) b.append("\n")

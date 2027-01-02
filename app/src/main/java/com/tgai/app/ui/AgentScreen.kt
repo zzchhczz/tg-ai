@@ -50,7 +50,7 @@ import com.tgai.app.ui.theme.LocalGlassColors
 fun AgentScreen(vm: AppViewModel, onBack: () -> Unit) {
     val c = LocalGlassColors.current
     val context = LocalContext.current
-    val contacts = vm.bot.allowedChats
+    val contacts = vm.agentContacts()
     val state = vm.agentState
     var instruction by rememberSaveable { mutableStateOf("") }
     var toAll by rememberSaveable { mutableStateOf(false) }
@@ -225,6 +225,12 @@ fun AgentScreen(vm: AppViewModel, onBack: () -> Unit) {
                                     shape = RoundedCornerShape(22.dp),
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        ChatAvatar(
+                                            chatId = item.chatId,
+                                            fallbackText = item.chatTitle,
+                                            size = 28.dp,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
                                         Text(
                                             text = item.chatTitle.ifBlank { item.chatId.toString() },
                                             style = MaterialTheme.typography.titleSmall,

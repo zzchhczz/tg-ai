@@ -181,15 +181,14 @@ fun GuideScreen(
                         color = c.textPrimary,
                     )
                     Spacer(Modifier.height(14.dp))
-                    Reveal(index = 0) {
-                        GlassCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(26.dp),
-                            padding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                        ) {
-                            page.lines.forEach { line ->
-                                GuideLine(line)
-                            }
+                    // Text is already fully visible on the page — no expand/unfold animation.
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(26.dp),
+                        padding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+                    ) {
+                        page.lines.forEach { line ->
+                            GuideLine(line)
                         }
                     }
                     Spacer(Modifier.height(16.dp))

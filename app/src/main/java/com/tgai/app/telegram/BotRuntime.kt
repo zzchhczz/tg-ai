@@ -756,9 +756,22 @@ object BotRuntime {
         senderName: String = "",
         messageText: String = "",
     ): String {
-        val base = cfg.systemPrompt.trim().ifBlank {
-            if (cfg.replyLanguage == "en" || lang == "en") DEFAULT_SYSTEM_PROMPT_EN else DEFAULT_SYSTEM_PROMPT_RU
+        val applicable = if (chatId != 0L) {
+            BotLogic.applicableRules(
+                rules = cfg.personalRules,
+                chatId = chatId,
+                isGroup = isGroup,
+                chatTitle = chatTitle,
+                senderName = senderName,
+                messageText = messageText,
+            )
+        } else {
+            emptyList()
         }
+        val base = BotLogic.systemPromptOverride(applicable)
+            ?: cfg.systemPrompt.trim().ifBlank {
+                if (cfg.replyLanguage == "en" || lang == "en") DEFAULT_SYSTEM_PROMPT_EN else DEFAULT_SYSTEM_PROMPT_RU
+            }
         val styleCopy: List<String>
         val othersCopy: List<String>
         synchronized(stateLock) {
@@ -777,14 +790,10 @@ object BotRuntime {
             lang = lang,
         )
         val personal = if (chatId != 0L) {
-            BotLogic.personalBlock(
-                rules = cfg.personalRules,
+            BotLogic.personalBlockFor(
+                applicable = applicable,
                 feedback = cfg.feedback,
                 chatId = chatId,
-                isGroup = isGroup,
-                chatTitle = chatTitle,
-                senderName = senderName,
-                messageText = messageText,
                 lang = lang,
             )
         } else {

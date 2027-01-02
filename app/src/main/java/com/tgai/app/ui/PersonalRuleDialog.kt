@@ -13,8 +13,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -67,12 +64,14 @@ fun PersonalRuleDialog(
     var chatId by remember { mutableStateOf(existing?.chatId ?: 0L) }
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var instruction by remember { mutableStateOf(existing?.instruction ?: "") }
+    var systemPrompt by remember { mutableStateOf(existing?.systemPrompt ?: "") }
+    var extraPrompt by remember { mutableStateOf(existing?.extraPrompt ?: "") }
     var scope by remember { mutableStateOf(existing?.scope ?: "all") }
     var enabled by remember { mutableStateOf(existing?.enabled ?: true) }
     var error by remember { mutableStateOf<String?>(null) }
     val missingChat = t("rule_missing_chat")
     val missingName = t("rule_missing_name")
-    val missingInstruction = t("rule_missing_instruction")
+    val missingContent = t("rule_missing_content")
 
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 380f)) }
@@ -109,13 +108,16 @@ fun PersonalRuleDialog(
                         onClick = onDismiss,
                     )
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
+                InfoNote(text = t("rule_intro"))
+                Spacer(Modifier.height(10.dp))
 
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     padding = PaddingValues(16.dp),
                     shape = RoundedCornerShape(26.dp),
                 ) {
+                    // ---------------------------------------------- target
                     Text(t("rule_mode"), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
                     Spacer(Modifier.height(8.dp))
                     SegmentedControl(
@@ -133,8 +135,8 @@ fun PersonalRuleDialog(
                         transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
                         label = "ruleMode",
                     ) { currentMode ->
-                        if (currentMode == "chat") {
-                            Column {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (currentMode == "chat") {
                                 InfoNote(text = t("rule_mode_chat_desc"))
                                 Spacer(Modifier.height(6.dp))
                                 if (contacts.isEmpty()) {
@@ -157,9 +159,15 @@ fun PersonalRuleDialog(
                                                     chatId = ref.id
                                                     error = null
                                                 }
-                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
+                                            ChatAvatar(
+                                                chatId = ref.id,
+                                                fallbackText = ref.title,
+                                                size = 30.dp,
+                                            )
+                                            Spacer(Modifier.width(9.dp))
                                             Text(
                                                 text = ref.title.ifBlank { ref.id.toString() },
                                                 style = MaterialTheme.typography.bodyMedium,
@@ -179,9 +187,7 @@ fun PersonalRuleDialog(
                                         }
                                     }
                                 }
-                            }
-                        } else {
-                            Column {
+                            } else {
                                 InfoNote(text = t("rule_mode_name_desc"))
                                 Spacer(Modifier.height(8.dp))
                                 GlassTextField(
@@ -191,11 +197,13 @@ fun PersonalRuleDialog(
                                     label = t("rule_name"),
                                     placeholder = t("rule_name_placeholder"),
                                 )
+                                Spacer(Modifier.height(4.dp))
+                                InfoNote(text = t("rule_name_multi_hint"))
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     Text(t("rule_scope"), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
                     Spacer(Modifier.height(8.dp))
                     SegmentedControl(
@@ -210,6 +218,42 @@ fun PersonalRuleDialog(
                     )
 
                     Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = t("rule_section_prompts"),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = c.textPrimary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+
+                    // ---------------------------------------------- system prompt
+                    GlassTextField(
+                        value = systemPrompt,
+                        onValueChange = { systemPrompt = it; error = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = t("rule_system_prompt"),
+                        placeholder = t("rule_system_prompt_placeholder"),
+                        singleLine = false,
+                        minLines = 4,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    InfoNote(text = t("rule_system_prompt_desc"))
+
+                    Spacer(Modifier.height(12.dp))
+                    // ---------------------------------------------- extra prompt
+                    GlassTextField(
+                        value = extraPrompt,
+                        onValueChange = { extraPrompt = it; error = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = t("rule_extra_prompt"),
+                        placeholder = t("rule_extra_prompt_placeholder"),
+                        singleLine = false,
+                        minLines = 2,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    InfoNote(text = t("rule_extra_prompt_desc"))
+
+                    Spacer(Modifier.height(12.dp))
+                    // ---------------------------------------------- instruction
                     GlassTextField(
                         value = instruction,
                         onValueChange = { instruction = it; error = null },
@@ -217,12 +261,15 @@ fun PersonalRuleDialog(
                         label = t("rule_instruction"),
                         placeholder = t("rule_instruction_placeholder"),
                         singleLine = false,
-                        minLines = 3,
+                        minLines = 2,
                     )
+                    Spacer(Modifier.height(4.dp))
+                    InfoNote(text = t("rule_instruction_desc"))
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     SettingSwitchRow(
                         title = t("rule_enabled"),
+                        desc = t("rule_enabled_desc"),
                         checked = enabled,
                         onCheckedChange = { enabled = it },
                     )
@@ -239,10 +286,11 @@ fun PersonalRuleDialog(
                 PrimaryButton(
                     text = t("rule_save"),
                     onClick = {
+                        val hasContent = instruction.isNotBlank() || systemPrompt.isNotBlank() || extraPrompt.isNotBlank()
                         when {
                             mode == "chat" && chatId == 0L -> error = missingChat
                             mode == "name" && name.trim().isEmpty() -> error = missingName
-                            instruction.trim().isEmpty() -> error = missingInstruction
+                            !hasContent -> error = missingContent
                             else -> {
                                 val rule = PersonalRule(
                                     id = existing?.id ?: java.util.UUID.randomUUID().toString(),
@@ -252,6 +300,8 @@ fun PersonalRuleDialog(
                                     instruction = instruction.trim(),
                                     scope = scope,
                                     enabled = enabled,
+                                    systemPrompt = systemPrompt.trim(),
+                                    extraPrompt = extraPrompt.trim(),
                                 )
                                 val current = vm.bot
                                 val rules = if (existing == null) {

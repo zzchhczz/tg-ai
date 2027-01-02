@@ -29,6 +29,7 @@ object AgentPlanner {
             "in the user's natural, casual messenger style (short, human, no markdown, no signatures, no explanations). " +
             "Contact names may be misspelled, in another grammatical case or be diminutives — match them to the list. " +
             "If the instruction mentions several people, return one entry per person. " +
+            "The contact with type «saved» is the owner's Saved Messages («Избранное») — use it when asked to write to saved messages / yourself. " +
             "Respond with ONLY a valid JSON array, no markdown and no extra text: " +
             "[{\"id\":123,\"name\":\"Contact name\",\"message\":\"text to send\"}]."
     } else {
@@ -38,6 +39,7 @@ object AgentPlanner {
             "в живом разговорном стиле пользователя (коротко, по-человечески, без markdown, подписей и объяснений). " +
             "Имена контактов могут быть с опечатками, в другом падеже или уменьшительно-ласкательными — сопоставь их со списком. " +
             "Если в инструкции упомянуто несколько человек — верни по одной записи на каждого. " +
+            "Контакт с type «saved» — это «Избранное» (Saved Messages) владельца аккаунта: используй его, когда просят написать в избранное, себе или Saved Messages. " +
             "Ответь ТОЛЬКО валидным JSON-массивом, без markdown и лишнего текста: " +
             "[{\"id\":123,\"name\":\"Имя контакта\",\"message\":\"текст для отправки\"}]."
     }
@@ -54,7 +56,14 @@ object AgentPlanner {
                 JSONObject()
                     .put("id", c.id)
                     .put("name", c.title.ifBlank { c.id.toString() })
-                    .put("type", if (c.isGroup) "group" else "private"),
+                    .put(
+                        "type",
+                        when {
+                            c.isSavedMessages -> "saved"
+                            c.isGroup -> "group"
+                            else -> "private"
+                        },
+                    ),
             )
         }
         val ru = lang != "en"
@@ -62,10 +71,16 @@ object AgentPlanner {
         sb.append(if (ru) "Контакты, которым можно написать:\n" else "Contacts you can message:\n")
         sb.append(list.toString())
         sb.append("\n\n")
+        if (contacts.any { it.isSavedMessages }) {
+            sb.append(
+                if (ru) "Контакт с type «saved» — это «Избранное» (Saved Messages), твои заметки себе. Используй его, если просят написать в избранное, себе или Saved Messages.\n\n"
+                else "The contact with type \"saved\" is Saved Messages (the owner's notes to self). Use it when asked to write to saved messages, \"Избранное\" or yourself.\n\n",
+            )
+        }
         if (toAll) {
             sb.append(
-                if (ru) "Пользователь выбрал «написать всем из списка» — включи ВСЕХ контактов из списка, каждому своё сообщение.\n\n"
-                else "The user chose \"write to everyone in the list\" — include EVERY contact from the list with a message for each.\n\n",
+                if (ru) "Пользователь выбрал «написать всем из списка» — включи ВСЕХ контактов из списка (кроме type saved), каждому своё сообщение.\n\n"
+                else "The user chose \"write to everyone in the list\" — include EVERY contact from the list (except type saved) with a message for each.\n\n",
             )
         }
         sb.append(if (ru) "Инструкция пользователя:\n" else "User instruction:\n")
@@ -158,11 +173,43 @@ object AgentPlanner {
             ?.first
     }
 
+    private fun extractJsonArray(cleaned: String): JSONArray? {
+        val start = cleaned.indexOf('[')
+        val end = cleaned.lastIndexOf(']')
+        if (start >= 0 && end > start) {
+            runCatching { return JSONArray(cleaned.substring(start, end + 1)) }
+        }
+        val objStart = cleaned.indexOf('{')
+        val objEnd = cleaned.lastIndexOf('}')
+        if (objStart >= 0 && objEnd > objStart) {
+            runCatching {
+                val obj = JSONObject(cleaned.substring(objStart, objEnd + 1))
+                for (key in listOf("messages", "plan", "items", "contacts", "data")) {
+                    val arr = obj.optJSONArray(key)
+                    if (arr != null) return arr
+                }
+            }
+        }
+        return null
+    }
+
+    private fun looksLikeGarbage(text: String): Boolean {
+        val low = text.lowercase()
+        val markers = listOf(
+            "json", "```", "не могу", "не получится", "извин", "sorry", "cannot", "can't",
+            "error", "ошибка", "invalid",
+        )
+        if (markers.any { low.contains(it) }) return true
+        if (text.contains('{') || text.contains('[')) return true
+        return text.length > 800
+    }
+
     fun parsePlan(
         raw: String,
         contacts: List<ChatRef>,
         toAll: Boolean,
         fallbackText: String,
+        allTargets: List<ChatRef> = contacts,
     ): AgentPlanResult {
         var cleaned = raw.trim()
         cleaned = cleaned.removePrefix("```json").removePrefix("```JSON").removePrefix("```")
@@ -171,11 +218,9 @@ object AgentPlanner {
 
         val entries = ArrayList<Pair<ChatRef, String>>()
         val unmatched = ArrayList<String>()
-        val start = cleaned.indexOf('[')
-        val end = cleaned.lastIndexOf(']')
-        if (start >= 0 && end > start) {
+        val arr = extractJsonArray(cleaned)
+        if (arr != null) {
             runCatching {
-                val arr = JSONArray(cleaned.substring(start, end + 1))
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val id = obj.optLong("id", 0L)
@@ -205,25 +250,35 @@ object AgentPlanner {
             }
         }
 
-        if (entries.isEmpty() && contacts.isNotEmpty()) {
-            if (toAll || contacts.size == 1) {
-                val text = fallbackText.trim()
-                if (text.isNotEmpty()) {
-                    contacts.forEach { entries.add(it to text) }
+        // Some models ignore the JSON instruction and answer with the composed message itself.
+        if (entries.isEmpty() && cleaned.isNotBlank() && arr == null && !looksLikeGarbage(cleaned)) {
+            if (toAll && allTargets.isNotEmpty()) {
+                allTargets.forEach { entries.add(it to cleaned) }
+            } else {
+                val mentioned = contacts.filter {
+                    it.id != 0L && !it.isSavedMessages && textMentions(it.title, fallbackText)
+                } + contacts.filter {
+                    it.isSavedMessages && textMentions(it.title, fallbackText)
                 }
+                val target = when {
+                    mentioned.isNotEmpty() -> mentioned.first()
+                    contacts.size == 1 -> contacts.first()
+                    else -> null
+                }
+                if (target != null) entries.add(target to cleaned)
             }
         }
 
-        if (toAll && contacts.isNotEmpty()) {
-            val firstText = entries.firstOrNull()?.second ?: fallbackText.trim()
-            contacts.forEach { c ->
+        if (toAll && allTargets.isNotEmpty() && entries.isNotEmpty()) {
+            val firstText = entries.first().second
+            allTargets.forEach { c ->
                 if (entries.none { it.first.id == c.id } && firstText.isNotEmpty()) {
                     entries.add(c to firstText)
                 }
             }
         }
 
-        val order = contacts.mapIndexed { index, c -> c.id to index }.toMap()
+        val order = (contacts + allTargets).mapIndexed { index, c -> c.id to index }.toMap()
         val plan = entries
             .sortedBy { order[it.first.id] ?: Int.MAX_VALUE }
             .map { PlannedMessage(chatId = it.first.id, chatTitle = it.first.title, text = it.second) }

@@ -285,6 +285,7 @@ fun ChatRefRow(
     subtitle: String? = null,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+    chatId: Long? = null,
 ) {
     val c = LocalGlassColors.current
     Row(
@@ -296,6 +297,10 @@ fun ChatRefRow(
             .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (chatId != null && chatId != 0L) {
+            ChatAvatar(chatId = chatId, fallbackText = title, size = 32.dp)
+            Spacer(Modifier.width(9.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -337,6 +342,7 @@ fun ChatRefsCardList(
                 title = ref.title.ifBlank { ref.id.toString() },
                 subtitle = "${kindLabel(ref)} · id ${ref.id}",
                 onRemove = { onRemove(ref) },
+                chatId = ref.id,
             )
         }
     }
